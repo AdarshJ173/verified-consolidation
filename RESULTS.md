@@ -129,6 +129,93 @@ Practical rule from this run: when writing facts of an answer type the model
 already knows (places, people, dates), replay a small pool of *known* facts of
 the same type; use KL-to-base for everything else.
 
+## 0c. Real model, Experiment 2: the kill test on Qwen3-1.7B
+
+Same protocol as §0b on Qwen3-1.7B: 200 events with two-hop structure
+(237 updates), lr 3e-4, one stream seed, so this is **preliminary**. "Wall s / upd" is
+measured on one RTX 4090 with three jobs sharing it, so compare it within the table only.
+Before training: capitals 1-shot 100%, cloze 100%, within +16.9, shift +46.3;
+symbols 100%; antonyms 100%. Reproduce: `experiments/gpu_queue.txt`, ids `e2*`, `e1x*`, `e1y*`.
+
+| arm | fwd-eq / upd | wall s / upd | retention AUC | final retention | stale % | capitals 1-shot | capitals cloze | within | shift | symbols | antonyms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| naive | 192 | 0.82 | 9.7 | 9 | 1 | 0 | 39 | −3.1 | −10.8 | 8 | 48 |
+| replay (buffer) | 192 | 0.84 | 77.3 | 80 | **10** | 0 | 39 | −0.7 | −8.3 | 3 | 86 |
+| ledger | 192 | 0.89 | 91.3 | 95 | 0 | 0 | 39 | −1.8 | −11.0 | 13 | 91 |
+| ledger_loss | 234 | 1.27 | 93.5 | 93 | 0 | 0 | 39 | −2.9 | −11.0 | 8 | 88 |
+| verified | 412 | 2.27 | 93.8 | 95 | 0 | 0 | 65 | +1.5 | −8.1 | 22 | 83 |
+| **ledger, 9 steps** (compute-matched to verified) | 432 | 2.00 | **96.6** | 96 | 0 | 0 | 39 | −3.8 | −13.9 | **0** | **0** |
+| ledger, lr 1e-4 | 192 | 0.83 | 83.6 | 89 | 0 | 52 | 87 | +7.2 | +2.1 | **93** | **91** |
+| ledger + **capital anchors** | 192 | 0.80 | 89.1 | 92 | 0 | **92** | **97** | **+11.9** | **+10.5** | 68 | 91 |
+
+What it shows:
+
+1. **The kill rule fires on the real model too.** At equal compute, plain ledger
+   replay with more steps beats verified on retention (96.6 vs 93.8 AUC), and
+   ledger_loss matches verified (93.5) at 57% of its compute.
+2. **But the extra steps are not free: they destroy locality.** The 9-step arm takes
+   symbols and antonyms from 100% to 0%. Verified keeps more locality than any
+   other lr-3e-4 arm without anchors (capitals cloze 65 vs 39, within margin positive).
+   That is one seed and a small effect; it is the one claim in favour of margins
+   that survives, and it needs replication before anyone relies on it.
+3. **Learning rate and same-type anchors dominate everything else.** lr 1e-4 keeps
+   symbols and antonyms at 91–93% and half the capitals, for 8 AUC points of retention.
+   Capital anchors keep capitals at 92% with the same compute as plain ledger.
+   Both effects are far larger than any difference between schedulers.
+4. Buffer replay leaves 10% of answers **stale** (the old value of an overwritten
+   fact). That is the failure a ledger exists to prevent, and every ledger arm has 0%.
+5. Five quite different arms (naive included) land on exactly 39 for capitals cloze.
+   That looks like a shared collapse state rather than five independent measurements.
+   Per-fact cloze results are not saved yet, so this is not confirmed; treat 39 as a floor.
+
+## 0d. Real model, Experiment 3: weights versus retrieval
+
+Same 1.7B runs. After training, the same facts are queried three ways:
+**1-hop** (a fact that was written), **2-hop** ("In what city does the friend of X
+live?", where "X's friend is Y" and "Y lives in C" were written as separate facts),
+and **synthesis** (a question whose answer needs several facts combined, for
+example counting). Readers: the trained weights alone, or the *base* model
+with facts from the ledger in its prompt: `entity` (facts naming the subject),
+`iterative` (entity lookup, then a second lookup on the answer), `bm25` (top 8
+by BM25), or `full` (the whole ledger). Reproduce: `vcon/rag.py`, `--rag-eval`.
+
+| reader (Qwen3-1.7B) | 1-hop | 2-hop | synthesis | prompt tokens | ms / query |
+|---|---|---|---|---|---|
+| base model, no context | 0 | 0 | 0 | 28 | 31 |
+| weights: ledger | 95.0 | 9.7 | 0 | 28 | 27 |
+| weights: ledger, 9 steps | 96.7 | 3.2 | 0 | 28 | — |
+| weights: verified | 95.8 | 6.5 | 0 | 28 | — |
+| weights: ledger_loss | 91.7 | 3.2 | 9.1 | 28 | — |
+| base + entity retrieval | 95.8 | 0 | 0 | 53 | 32 |
+| base + **iterative** retrieval | 95.8 | **96.8** | 0 | 58 | 32 |
+| base + BM25 top-8 | 95.8 | 6.5 | **90.9** | 140 | 31 |
+| base + whole ledger in context | 82.5 | 22.6 | 63.6 | 2,337 | 193 |
+| **weights trained on the composed fact too** (`--derive-2hop`) | 92.5 | **80.6** | 0 | 28 | 23 |
+
+(31 two-hop and 11 synthesis queries, so one query is 3.2 and 9.1 points respectively.)
+
+What it shows:
+
+1. **On 1-hop recall, weights and retrieval tie** (92–97% either way). The weights answer
+   with half the prompt and no retrieval step.
+2. **Weights do not compose.** A model that has learned both "X's friend is Y" and
+   "Y lives in C" answers "where does X's friend live?" 3–10% of the time. One extra
+   lookup in a retriever gets 97%. This matches the known "two-hop curse" of fine-tuned
+   facts (see PRIOR_WORK).
+3. **Writing the composed fact itself fixes 2-hop (81%)**, at a price: 37 more writes, and
+   on this run the extra writes cost locality (antonyms 66% vs 91%, capitals cloze 29).
+   So a ledger can *derive* new facts and write them, but every derived write
+   is one more chance to damage the model.
+4. **Synthesis needs retrieval.** No weight-trained arm does better than 1 in 11; BM25 retrieval
+   gets 10 in 11.
+5. **Stuffing the whole ledger into the prompt is the worst retrieval option.** It is 40× the
+   tokens and 6× the latency of targeted retrieval, and less accurate on all three query kinds.
+
+Practical reading: put a fact in the weights when it is asked about directly and
+often; serve compositions and aggregates from the ledger at query time. The ledger
+is the source of truth either way, which is the part of this project that
+holds up best.
+
 ## 1. Final grid (test streams 0, 1, 2)
 
 Tracks:
