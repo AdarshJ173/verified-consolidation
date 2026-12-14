@@ -78,3 +78,35 @@ def test_verified_skips_dead_generations():
     for ev in s:
         con.update(ev)
     assert con.cost.generations == 0
+
+
+def test_kl_to_base_zero_at_start_and_grows():
+    w, s, be = setup(4)
+    ex = [(w.words()[0], w.words()[1])]
+    assert float(be.kl_to_base(ex)) < 1e-6
+    con = METHODS["naive"](be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0)
+    for ev in s:
+        con.update(ev)
+    assert float(be.kl_to_base(ex)) > 0
+
+
+def test_kl_weight_counts_cost():
+    w, s, be = setup(4)
+    b = Budget(steps=2, batch=8, rehearsal=4, kl_weight=1.0, kl_samples=4)
+    con = METHODS["ledger"](be, w, w.base_ledger(), b, seed=0)
+    for ev in s:
+        con.update(ev)
+    assert con.cost.kl_examples == 4 * 2 * len(s)
+    assert con.cost.fwd_equiv > 3 * con.cost.train_examples and con.cost.wall_sec > 0
+
+
+def test_probe_every_skips_probes():
+    w, s, be = setup(12)
+    costs = []
+    for pe in (1, 4):
+        con = Verified(be, w, w.base_ledger(), Budget(steps=1, batch=8, rehearsal=4), seed=0,
+                       config=VerifiedConfig(probe_every=pe))
+        for ev in s:
+            con.update(ev)
+        costs.append(con.cost.probe_pairs)
+    assert 0 < costs[1] < costs[0]

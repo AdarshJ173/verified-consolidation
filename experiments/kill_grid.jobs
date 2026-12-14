@@ -1,0 +1,18 @@
+tune ewc_l10 --method ewc --ewc-lambda 10 --stream-seed 100
+tune ewc_l100 --method ewc --ewc-lambda 100 --stream-seed 100
+tune ewc_l1000 --method ewc --ewc-lambda 1000 --stream-seed 100
+tune distill_w03 --method distill --distill-weight 0.3 --stream-seed 100
+tune distill_w1 --method distill --distill-weight 1 --stream-seed 100
+tune distill_w3 --method distill --distill-weight 3 --stream-seed 100
+kill ledger_s10 --method ledger --steps 10 --stream-seed 0
+kill ledger_s10 --method ledger --steps 10 --stream-seed 1
+kill ledger_s10 --method ledger --steps 10 --stream-seed 2
+kill ledger_loss --method ledger_loss --stream-seed 0
+kill ledger_loss --method ledger_loss --stream-seed 1
+kill ledger_loss --method ledger_loss --stream-seed 2
+kill ledger_sm2 --method ledger_sm2 --stream-seed 0
+kill ledger_sm2 --method ledger_sm2 --stream-seed 1
+kill ledger_sm2 --method ledger_sm2 --stream-seed 2
+kill verified_pk8 --method verified --probe-keys 8 --stream-seed 0
+kill verified_pk8 --method verified --probe-keys 8 --stream-seed 1
+kill verified_pk8 --method verified --probe-keys 8 --stream-seed 2

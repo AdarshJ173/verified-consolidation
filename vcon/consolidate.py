@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -43,7 +44,14 @@ class Budget:
     optimizer: str = "sgd"         # 'sgd' | 'adam'
     momentum: float = 0.0
     reset_each_update: bool = True # each update is its own small fine-tuning job
-    weight_decay: float = 0.0
+    weight_decay: float = 0.0      # AdamW/SGD decay; on LoRA weights this is L2-to-base
+    kl_weight: float = 0.0         # >0: + kl_weight * KL(base || current) on kl_samples anchor texts
+    kl_samples: int = 8
+
+
+# forward-pass equivalents: a training example is forward + backward (~3 forwards);
+# a scored pair is one forward; a generation is one forward per new token (~4 here)
+GEN_FWD = 4
 
 
 @dataclass
@@ -52,7 +60,14 @@ class Cost:
     train_steps: int = 0
     probe_pairs: int = 0
     generations: int = 0
-    contrast_pairs: int = 0
+    contrast_pairs: int = 0        # extra examples run with gradient (contrast, EWC, distill)
+    kl_examples: int = 0           # examples in the KL-to-base term (1 base forward + fwd/bwd)
+    wall_sec: float = 0.0
+
+    @property
+    def fwd_equiv(self) -> int:
+        return (3 * self.train_examples + self.probe_pairs + GEN_FWD * self.generations
+                + 3 * self.contrast_pairs + 4 * self.kl_examples)
 
 
 class Consolidator:
@@ -78,6 +93,9 @@ class Consolidator:
         if anchors is None and budget.anchor and isinstance(world, World):
             anchors = anchor_pool(world)
         self._anchor_pool: List[Key] = list(anchors or []) if budget.anchor else []
+        self.anchor_examples: List[Example] = []  # alternative to key anchors: general text
+        kl_keys = list(anchors) if anchors else (anchor_pool(world) if isinstance(world, World) else [])
+        self._kl_keys: List[Key] = kl_keys if budget.kl_weight > 0 else []
 
     def preload(self, events: Iterable[Event]) -> None:
         """Register facts the model already holds: they enter the ledger and the
@@ -113,7 +131,22 @@ class Consolidator:
         forms = self.schema.train_forms(event.key, event.value, 5)
         return [forms[(offset + i) % len(forms)] for i in range(n)]
 
+    def kl_batch(self) -> List[Example]:
+        """Texts on which KL-to-base is measured: general anchors if given, else anchor facts."""
+        n = self.budget.kl_samples
+        if self.anchor_examples:
+            return self.rng.sample(self.anchor_examples, min(n, len(self.anchor_examples)))
+        if not self._kl_keys:
+            raise ValueError("kl_weight > 0 needs anchor facts or anchor_examples to measure KL on")
+        return [self.train_form(k, self.ledger.truth(k) or "", self.rng.randrange(5))
+                for k in self.rng.sample(self._kl_keys, min(n, len(self._kl_keys)))]
+
     def update(self, event: Event) -> None:
+        t0 = time.perf_counter()
+        self._update(event)
+        self.cost.wall_sec += time.perf_counter() - t0
+
+    def _update(self, event: Event) -> None:
         self.ledger.append(event)
         self.t = event.t
         if event.key not in self._stream_set:
@@ -124,8 +157,13 @@ class Consolidator:
         rehearsal = self.select(event) if self.uses_rehearsal else [[] for _ in range(self.budget.steps)]
         for s in range(self.budget.steps):
             reh = rehearsal[s][: self.budget.rehearsal]
-            anc = [self.train_form(k, self.ledger.truth(k), self.rng.randrange(5))
-                   for k in self.rng.sample(self._anchor_pool, self.budget.anchor)] if self._anchor_pool else []
+            if self.anchor_examples:  # raw (prompt, completion) text, e.g. base-model generations
+                anc = self.rng.sample(self.anchor_examples, min(self.budget.anchor, len(self.anchor_examples)))
+            elif self._anchor_pool:
+                anc = [self.train_form(k, self.ledger.truth(k), self.rng.randrange(5))
+                       for k in self.rng.sample(self._anchor_pool, self.budget.anchor)]
+            else:
+                anc = []
             n_new = self.budget.batch - len(reh) - len(anc)
             batch = self.write_examples(event, n_new, offset=s * n_new) + reh + anc
             self.opt.zero_grad(set_to_none=True)
@@ -133,6 +171,10 @@ class Consolidator:
             extra = self.extra_loss(event, s)
             if extra is not None:
                 loss = loss + extra
+            if self.budget.kl_weight > 0:
+                kb = self.kl_batch()
+                loss = loss + self.budget.kl_weight * self.be.kl_to_base(kb)
+                self.cost.kl_examples += len(kb)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(list(self.be.parameters()), 1.0)
             self.opt.step()
@@ -378,6 +420,7 @@ class VerifiedConfig:
     forms: str = "varied"          # 'varied': verified value in a random training form; 'qa'
     sketch_dim: int = 0            # >0: interference sketches predict margin change
     sketch_refresh: int = 16       # keys whose margin-gradient sketch is refreshed per update
+    probe_every: int = 1           # re-measure margins every n-th update (risk extrapolates between)
 
 
 class Verified(Consolidator):
@@ -518,7 +561,8 @@ class Verified(Consolidator):
             u = self.sketch(self.sketch.flat_params() - self._theta0)
             self.index.apply_update(u.numpy())
         keys = self.past_keys(None)
-        if not keys:
+        self._n_updates = getattr(self, "_n_updates", 0) + 1
+        if not keys or (self._n_updates - 1) % self.cfg.probe_every:
             return
         budget = self.cfg.probe_keys
         probe = [event.key] + list(self._chosen)

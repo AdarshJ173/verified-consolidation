@@ -146,6 +146,21 @@ class TinyBackend(Backend):
         lp, m = self._token_logprobs([p for p, _ in examples], [c for _, c in examples])
         return -(lp * m).sum() / m.sum().clamp(min=1)
 
+    def kl_to_base(self, examples: Sequence[Example]) -> torch.Tensor:
+        import copy
+        if getattr(self, "_base", None) is None:  # frozen copy, taken before the first update
+            self._base = copy.deepcopy(self.model).eval()
+            for q in self._base.parameters():
+                q.requires_grad_(False)
+        inp, _, _, pad = self._batch([p for p, _ in examples], [c for _, c in examples])
+        valid = ~pad
+        self.model.train()
+        lq = torch.log_softmax(self.model(inp, pad).float(), -1)
+        with torch.no_grad():
+            lp = torch.log_softmax(self._base(inp, pad).float(), -1)
+        kl = (lp.exp() * (lp - lq)).sum(-1)
+        return (kl * valid).sum() / valid.sum().clamp(min=1)
+
     @torch.no_grad()
     def generate(self, prompts: Sequence[str], max_new_tokens: int = 6) -> List[str]:
         self.model.eval()

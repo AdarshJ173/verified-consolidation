@@ -60,7 +60,9 @@ def cmd_bench(a):
     world, be = _base_model(a.world_seed, a.cache, a.pretrain_steps)
     stream = make_stream(world, StreamConfig(n_events=a.events, seed=a.stream_seed))
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
-                    optimizer=a.optimizer, anchor=a.anchor)
+                    optimizer=a.optimizer, anchor=a.anchor, weight_decay=a.weight_decay,
+                    kl_weight=a.kl_weight, kl_samples=a.kl_samples,
+                    reset_each_update=not a.no_reset_opt)
     from .consolidate import Distill, EWC
     if a.ewc_lambda is not None:
         EWC.lam = a.ewc_lambda
@@ -70,7 +72,8 @@ def cmd_bench(a):
     if a.method == "verified":
         vcfg = VerifiedConfig(verify=not a.no_verify, contrast=a.contrast and not a.no_contrast,
                               schedule=a.schedule, probe_keys=a.probe_keys, forms=a.forms,
-                              sketch_dim=a.sketch_dim, alpha=a.alpha, floor=a.floor)
+                              sketch_dim=a.sketch_dim, alpha=a.alpha, floor=a.floor,
+                              probe_every=a.probe_every)
     res = run(a.method, be, world, stream, budget=budget, eval_cfg=EvalConfig(every=a.eval_every),
               seed=a.seed, verified_cfg=vcfg)
     res.update({"world_seed": a.world_seed, "stream_seed": a.stream_seed, "tag": a.tag,
@@ -225,6 +228,11 @@ def main(argv=None):
     pb.add_argument("--ewc-lambda", type=float, default=None)
     pb.add_argument("--distill-weight", type=float, default=None)
     pb.add_argument("--probe-keys", type=int, default=48)
+    pb.add_argument("--probe-every", type=int, default=1, help="verified: re-measure margins every n updates")
+    pb.add_argument("--kl-weight", type=float, default=0.0, help="KL-to-base on anchor facts")
+    pb.add_argument("--kl-samples", type=int, default=8)
+    pb.add_argument("--weight-decay", type=float, default=0.0)
+    pb.add_argument("--no-reset-opt", action="store_true", help="keep optimizer state across updates")
     pb.add_argument("--forms", default="varied", choices=["varied", "qa"])
     pb.add_argument("--no-verify", action="store_true")
     pb.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")

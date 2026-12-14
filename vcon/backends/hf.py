@@ -26,6 +26,7 @@ class HFBackend(Backend):
         self.device = device or next(model.parameters()).device
         self.max_len = max_len
         self.stop = tuple(stop)
+        self.append_eos = True  # score/train "answer<eos>"; switch off to score free-text continuations
         if self.tok.pad_token_id is None:
             self.tok.pad_token = self.tok.eos_token
         self.model.to(self.device)
@@ -53,7 +54,8 @@ class HFBackend(Backend):
     def _encode_pair(self, prompt: str, completion: str):
         bos = [self.tok.bos_token_id] if self.tok.bos_token_id is not None else []
         p = bos + self._ids(prompt)
-        c = self._ids((" " if prompt else "") + completion) + [self.tok.eos_token_id]
+        eos = [self.tok.eos_token_id] if self.append_eos else []
+        c = self._ids((" " if prompt else "") + completion) + eos
         ids = (p + c)[: self.max_len]
         return ids, len(p)
 
@@ -98,6 +100,19 @@ class HFBackend(Backend):
         self.model.train()
         lp, m = self._token_logprobs([p for p, _ in examples], [c for _, c in examples])
         return -(lp * m).sum() / m.sum().clamp(min=1)
+
+    def kl_to_base(self, examples: Sequence[Example]) -> torch.Tensor:
+        """With LoRA the base model is the same weights with the adapter off: no extra memory."""
+        if not hasattr(self.model, "disable_adapter"):
+            raise ValueError("kl_to_base needs a LoRA (PEFT) model: load with lora_r > 0")
+        ids, att, _ = self._batch([p for p, _ in examples], [c for _, c in examples])
+        valid = att[:, 1:].bool()
+        self.model.train()
+        lq = torch.log_softmax(self.model(input_ids=ids, attention_mask=att).logits[:, :-1].float(), -1)
+        with torch.no_grad(), self.model.disable_adapter():
+            lp = torch.log_softmax(self.model(input_ids=ids, attention_mask=att).logits[:, :-1].float(), -1)
+        kl = (lp.exp() * (lp - lq)).sum(-1)
+        return (kl * valid).sum() / valid.sum().clamp(min=1)
 
     @torch.no_grad()
     def generate(self, prompts: Sequence[str], max_new_tokens: int = 12) -> List[str]:
