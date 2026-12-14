@@ -1,0 +1,166 @@
+{
+ "method": "verified",
+ "seed": 0,
+ "budget": {
+  "steps": 4,
+  "batch": 16,
+  "rehearsal": 8,
+  "lr": 0.1,
+  "optimizer": "sgd",
+  "momentum": 0.0,
+  "reset_each_update": true,
+  "weight_decay": 0.0
+ },
+ "verified_config": {
+  "tau": 2.0,
+  "temperature": 1.0,
+  "probe_keys": 48,
+  "explore": 0.25,
+  "contrast_weight": 0.5,
+  "contrast_gamma": 2.0,
+  "verify": true,
+  "schedule": "risk",
+  "contrast": true
+ },
+ "n_events": 1000,
+ "final": {
+  "retention": 0.714200477326969,
+  "stale_rate": 0.0011933174224343676,
+  "overwrite_acc": 0.7511520737327189,
+  "locality": 0.0825,
+  "two_hop": 0.08333333333333333,
+  "n_keys": 838,
+  "t": 1000,
+  "acquisition": 0.9825,
+  "seconds": 304.2347333431244
+ },
+ "curve": [
+  {
+   "retention": 0.9302325581395349,
+   "stale_rate": 0.0,
+   "overwrite_acc": 0.9148936170212766,
+   "locality": 0.5,
+   "two_hop": 0.09523809523809523,
+   "n_keys": 86,
+   "t": 100,
+   "acquisition": 0.995,
+   "seconds": 20.654029607772827
+  },
+  {
+   "retention": 0.8524096385542169,
+   "stale_rate": 0.0030120481927710845,
+   "overwrite_acc": 0.8597560975609756,
+   "locality": 0.3175,
+   "two_hop": 0.13333333333333333,
+   "n_keys": 166,
+   "t": 200,
+   "acquisition": 0.99,
+   "seconds": 45.46501874923706
+  },
+  {
+   "retention": 0.8095238095238095,
+   "stale_rate": 0.001984126984126984,
+   "overwrite_acc": 0.8136363636363636,
+   "locality": 0.295,
+   "two_hop": 0.11764705882352941,
+   "n_keys": 252,
+   "t": 300,
+   "acquisition": 0.9883333333333333,
+   "seconds": 70.2633330821991
+  },
+  {
+   "retention": 0.7904191616766467,
+   "stale_rate": 0.0029940119760479044,
+   "overwrite_acc": 0.8,
+   "locality": 0.21,
+   "two_hop": 0.0989010989010989,
+   "n_keys": 334,
+   "t": 400,
+   "acquisition": 0.98875,
+   "seconds": 93.89094614982605
+  },
+  {
+   "retention": 0.7631578947368421,
+   "stale_rate": 0.0011961722488038277,
+   "overwrite_acc": 0.7735849056603774,
+   "locality": 0.1725,
+   "two_hop": 0.0967741935483871,
+   "n_keys": 418,
+   "t": 500,
+   "acquisition": 0.986,
+   "seconds": 118.27446985244751
+  },
+  {
+   "retention": 0.7424849699398798,
+   "stale_rate": 0.003006012024048096,
+   "overwrite_acc": 0.7914285714285715,
+   "locality": 0.1375,
+   "two_hop": 0.13043478260869565,
+   "n_keys": 499,
+   "t": 600,
+   "acquisition": 0.9816666666666667,
+   "seconds": 162.30934238433838
+  },
+  {
+   "retention": 0.6840753424657534,
+   "stale_rate": 0.0017123287671232876,
+   "overwrite_acc": 0.7,
+   "locality": 0.1425,
+   "two_hop": 0.10344827586206896,
+   "n_keys": 584,
+   "t": 700,
+   "acquisition": 0.9814285714285714,
+   "seconds": 193.05098152160645
+  },
+  {
+   "retention": 0.7158920539730135,
+   "stale_rate": 0.0,
+   "overwrite_acc": 0.7475,
+   "locality": 0.0975,
+   "two_hop": 0.07865168539325842,
+   "n_keys": 667,
+   "t": 800,
+   "acquisition": 0.9825,
+   "seconds": 227.46195816993713
+  },
+  {
+   "retention": 0.7017195767195767,
+   "stale_rate": 0.0006613756613756613,
+   "overwrite_acc": 0.7427884615384616,
+   "locality": 0.09,
+   "two_hop": 0.08333333333333333,
+   "n_keys": 756,
+   "t": 900,
+   "acquisition": 0.9816666666666667,
+   "seconds": 277.49944043159485
+  },
+  {
+   "retention": 0.714200477326969,
+   "stale_rate": 0.0011933174224343676,
+   "overwrite_acc": 0.7511520737327189,
+   "locality": 0.0825,
+   "two_hop": 0.08333333333333333,
+   "n_keys": 838,
+   "t": 1000,
+   "acquisition": 0.9825,
+   "seconds": 304.2347333431244
+  }
+ ],
+ "cost": {
+  "train_examples": 64000,
+  "train_steps": 4000,
+  "probe_pairs": 246312,
+  "generations": 31417,
+  "contrast_pairs": 14920
+ },
+ "stats": {
+  "verified_pass": 26779,
+  "verified_fail": 4638,
+  "stale_caught": 23
+ },
+ "ledger_head": "2f0d9037dd099a80723124107e869c60cc7987ceb3bf1bd61c40e466f36df779",
+ "world_seed": 0,
+ "stream_seed": 0,
+ "tag": "",
+ "date": "2026-12-14"
+}

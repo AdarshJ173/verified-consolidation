@@ -47,7 +47,7 @@ def cmd_bench(a):
     vcfg = None
     if a.method == "verified":
         vcfg = VerifiedConfig(verify=not a.no_verify, contrast=not a.no_contrast,
-                              schedule=a.schedule, probe_keys=a.probe_keys)
+                              schedule=a.schedule, probe_keys=a.probe_keys, forms=a.forms)
     res = run(a.method, be, world, stream, budget=budget, eval_cfg=EvalConfig(every=a.eval_every),
               seed=a.seed, verified_cfg=vcfg)
     res.update({"world_seed": a.world_seed, "stream_seed": a.stream_seed, "tag": a.tag,
@@ -93,6 +93,7 @@ def main(argv=None):
     pb.add_argument("--pretrain-steps", type=int, default=1500)
     pb.add_argument("--schedule", default="risk", choices=["risk", "uniform"])
     pb.add_argument("--probe-keys", type=int, default=48)
+    pb.add_argument("--forms", default="varied", choices=["varied", "qa"])
     pb.add_argument("--no-verify", action="store_true")
     pb.add_argument("--no-contrast", action="store_true")
     pb.add_argument("--threads", type=int, default=4)

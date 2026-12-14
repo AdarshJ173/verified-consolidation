@@ -284,6 +284,8 @@ class VerifiedConfig:
     verify: bool = True            # ablation: train on model answers without checking
     schedule: str = "risk"         # 'risk' | 'uniform' (ablation)
     contrast: bool = True          # ablation
+    forms: str = "varied"          # 'varied': verified value rendered in a random training
+                                   # form (statements + questions); 'qa': the asked question only
 
 
 class Verified(Consolidator):
@@ -358,8 +360,11 @@ class Verified(Consolidator):
         exs: List[Example] = []
         for j in range(slots):
             k, q, tgt = targets[j % len(targets)]
-            if j < len(targets):
+            if j < len(targets) and self.cfg.forms == "qa":
                 exs.append((q, tgt))               # the verified question/answer pair
+            elif j < len(targets):
+                # verification decides WHAT value is rehearsed; variety decides HOW
+                exs.append(self.train_form(k, tgt, self.rng.randrange(5)))
             else:                                  # few keys: add varied restatements
                 exs.append(self.train_form(k, self.ledger.truth(k) if self.cfg.verify else tgt,
                                            self.rng.randrange(5)))
