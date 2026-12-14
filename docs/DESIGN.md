@@ -58,7 +58,7 @@ checked by parity tests. Installing without a Rust toolchain still works.
 {"t": 17, "subject": "Velmora Kint", "relation": "lives_in", "value": "Ostrava", "source": "hr-db#4411"}
 ```
 
-**Scorecard (JSON):** see `vcon/scorecard.py`. Every number in the scorecard is
+**Scorecard (JSON):** written by `vcon bench` (`vcon/bench.py`); audit reports by `vcon audit` (`vcon/audit.py`). Every number in the scorecard is
 an exact count over the ledger, so two scorecards from two labs are directly
 comparable.
 
@@ -79,7 +79,7 @@ comparable.
 
 ### Labs and researchers — the benchmark
 ```
-vcon bench --method verified --stream speedrun-1k --seed 0
+vcon bench --method verified --events 1000 --stream-seed 0
 ```
 One command, one number (Retention@N at fixed budget), CPU-runnable in minutes.
 New methods subclass `Consolidator` and get the whole harness: stream, probes,
@@ -99,8 +99,10 @@ goes stale as facts change. The workflow is a **knowledge release**:
 ### Anyone who fine-tunes — the forgetting audit
 Every fine-tune (SFT, RLHF, DPO, domain adaptation) silently forgets things.
 `vcon audit` measures exactly what, against a ledger of facts you care about,
-before and after training. The Hugging Face `Trainer` callback runs the audit
-during training and can inject verified rehearsal when retention drops.
+before and after training. The Hugging Face `Trainer` callback
+(`vcon.integrations.hf_trainer.LedgerAuditCallback`) runs the audit during
+training, logs it through the trainer's logger and can stop training when
+retention drops.
 
 ### Individuals — a local model that learns your facts
 The same loop on a LoRA adapter over a small local model: your facts go into the
