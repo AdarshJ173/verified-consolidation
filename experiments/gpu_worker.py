@@ -71,6 +71,10 @@ def main() -> None:
     last_busy = time.time()
     running: dict = {}   # jid -> Popen
     done: dict = {}      # jid -> returncode
+    # a restarted worker does not rerun jobs whose result is already on disk
+    for jid, _ in read_queue():
+        if any(f.startswith(jid + "-") for f in os.listdir(OUT)):
+            done[jid] = 0
     while True:
         sh(f"git fetch -q origin {BRANCH} && git reset -q --hard FETCH_HEAD")
         queue = read_queue()

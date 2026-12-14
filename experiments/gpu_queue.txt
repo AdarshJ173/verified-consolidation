@@ -11,7 +11,17 @@ e1-factsA2        --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-ev
 e1-genA2          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --anchor 2 --anchor-kind general
 e1-kl0.1          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 0.1 --anchor-kind general
 e1-kl0.5          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 0.5 --anchor-kind general
-e1-kl2            --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 2 --anchor-kind general
-e1-wd1            --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --weight-decay 1
 e1-wd10           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --weight-decay 10
-e1-noreset        --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --no-reset-opt
+# wave B reruns after out-of-memory (4 jobs shared the GPU without a memory cap)
+e1b-kl2           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 2 --anchor-kind general
+e1b-wd1           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --weight-decay 1
+e1b-noreset       --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --no-reset-opt
+# Experiments 2 + 3 on Qwen3-1.7B: equal-compute kill test, every arm ending with weights vs RAG
+# (200 updates + the friends' cities for 2-hop questions; no guardrail, as in the CPU kill test)
+e2-ledger         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4
+e2-ledger-s9      --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --steps 9
+e2-verified       --model Qwen/Qwen3-1.7B --method verified    --events 200 --two-hop --rag-eval --lr 3e-4
+e2-ledger_loss    --model Qwen/Qwen3-1.7B --method ledger_loss --events 200 --two-hop --rag-eval --lr 3e-4
+e2-replay         --model Qwen/Qwen3-1.7B --method replay      --events 200 --two-hop --rag-eval --lr 3e-4
+e2-naive          --model Qwen/Qwen3-1.7B --method naive       --events 200 --two-hop --rag-eval --lr 3e-4
+e2-ledger-lr1e-4  --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 1e-4

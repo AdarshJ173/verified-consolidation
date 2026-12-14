@@ -60,6 +60,8 @@ if os.environ.get("RUNPOD_POD_ID"):
     # rate-limited by the Hub, and transformers otherwise asks it for optional kernels
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+    # several jobs share one GPU: let the allocator return memory instead of hoarding it
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import torch  # noqa: E402
 
@@ -358,6 +360,10 @@ def main():
 
     torch.manual_seed(0)
     torch.set_num_threads(a.threads)
+    if torch.cuda.is_available() and os.environ.get("VCON_PARALLEL"):
+        # a fair share of the GPU per job: the caching allocator frees its cache at the cap
+        # instead of starving the other jobs into out-of-memory errors
+        torch.cuda.set_per_process_memory_fraction(0.95 / int(os.environ["VCON_PARALLEL"]))
     if a.ewc_lambda is not None:
         EWC.lam = a.ewc_lambda
     if a.distill_weight is not None:
