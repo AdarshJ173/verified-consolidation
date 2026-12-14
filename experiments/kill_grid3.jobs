@@ -1,0 +1,3 @@
+kill ledger_s9 --method ledger --steps 9 --stream-seed 0
+kill ledger_s9 --method ledger --steps 9 --stream-seed 1
+kill ledger_s9 --method ledger --steps 9 --stream-seed 2

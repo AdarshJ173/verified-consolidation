@@ -11,6 +11,64 @@ over test stream seeds. "AUC" = mean retention over the 10 evaluation points.
 "extra fwd / update" = probe + generation + contrast passes per update (training
 examples are 64 per update for every method).
 
+## 0. Kill test: at equal total compute, verified loses
+
+**Spending the probe budget on more plain ledger-replay steps beats margin-scheduled
+replay by about 9 AUC points on every test seed. Margin scheduling also does no
+better than cheap loss- or SM-2-scheduled replay over the same ledger.**
+Reproduce: `experiments/kill_grid.sh` with `kill_grid.jobs`, `kill_grid2.jobs`, `kill_grid3.jobs`.
+
+Compute is counted in forward-pass equivalents per update (`Cost.fwd_equiv`):
+3 per training example (forward + backward), 1 per scored pair, 4 per generation,
+3 per extra gradient example, 4 per KL example. Verified's 246 probe pairs per
+update make it about 438 (564 in the old runs, which also spent 31 dead
+generations per update that never changed a target; see THEORY §7.1, now removed).
+
+| method (test seeds 0, 1, 2) | fwd-equiv / update | Retention@1000 | Retention AUC | AUC − verified (paired) |
+|---|---|---|---|---|
+| **ledger, 9 steps** (compute-matched, slightly less than verified) | 432 | **94.3 ± 0.4** | **96.5 ± 0.3** | **+8.8 [+7.3, +10.0]** |
+| ledger, 10 steps | 480 | 95.4 ± 0.3 | 97.2 ± 0.4 | +9.5 [+8.5, +10.8] |
+| ledger_sm2 (SM-2 over ledger truth) | 223 | 82.9 ± 1.1 | 88.6 ± 1.2 | +1.0 [+0.8, +1.3] |
+| ledger_loss (replay ∝ NLL of truth, 1 fwd/key) | 239 | 83.4 ± 0.9 | 87.9 ± 1.2 | +0.3 [−0.4, +0.9] |
+| verified (48 probe keys) | ~438 | 81.1 ± 2.8 | 87.6 ± 1.5 | 0 |
+| verified, 12 probe keys | 255 | 79.0 ± 1.9 | 86.2 ± 1.7 | −1.4 [−2.1, −0.3] |
+| verified, probe every 4th update | 253 | 79.8 ± 0.9 | 86.0 ± 1.3 | — |
+| verified, 8 probe keys | 234 | 78.1 ± 2.3 | 85.4 ± 1.4 | — |
+| ledger, 4 steps (old equal *training* budget) | 192 | 77.7 ± 1.6 | 84.9 ± 1.2 | −2.7 [−3.3, −2.3] |
+| EWC, online Fisher, λ = 100 (no replay) | 240 | 9.5 ± 1.3 | 16.4 ± 4.9 | — |
+| distill to pre-update model, w = 0.3 (tuning seed only) | 823 | 7.8 | 16.5 | — |
+
+What this means:
+
+1. **The +2.7 AUC of `verified` over `ledger` in §1 was bought with compute.**
+   Given the same compute as plain extra training steps, uniform ledger replay
+   wins by a wide margin. Under this budget the binding constraint is simply how
+   many gradient steps each update gets.
+2. **Recognition margins are not a better scheduling signal than truth NLL.**
+   `ledger_loss` (one forward per key) matches `verified` at about half the compute;
+   `ledger_sm2` is slightly ahead of both. The earlier "SM-2 is bad" result in §1
+   came from SM-2 replaying a stale buffer, not from SM-2 itself.
+3. **Regularisation without replay does not work here.** EWC and distillation
+   to the pre-update model end at naive fine-tuning's level (about 8–10%):
+   a thousand overwrites of small facts cannot be held by a quadratic penalty.
+4. **Margins keep their value as a measurement** (`vcon audit`), not as a
+   training scheduler. `consolidate` is now the reference baseline suite, with
+   ledger replay (more steps if you can afford them) as the recommended default.
+
+KL-to-base on anchor facts (tuning seed 100, 1 run each):
+
+| guardrail (ledger, 4 steps) | fwd-equiv / update | Retention@1000 | Locality | Stale |
+|---|---|---|---|---|
+| none | 192 | 75.1 | 11.0 | 0.7 |
+| 2 of 16 slots replay anchor facts | 192 | 79.7 | 30.8 | 1.0 |
+| KL-to-base, weight 0.1 | 320 | 75.4 | 26.0 | 0.8 |
+| KL-to-base, weight 1 | 320 | 73.5 | **56.5** | 3.0 |
+
+KL-to-base protects pretrained knowledge best, at a small cost in retention and
+overwrites (stale answers rise from 0.7% to 3.0%): the base model's distribution
+also pulls toward *old* values. Whether this holds on a real model is
+Experiment 1.
+
 ## 1. Final grid (test streams 0, 1, 2)
 
 Tracks:
