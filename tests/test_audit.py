@@ -5,7 +5,7 @@ import torch
 
 from vcon.audit import AuditReport, FactAudit, audit, diff, gate
 from vcon.backends.tiny import TinyBackend, TinyConfig, WordTokenizer
-from vcon.consolidate import METHODS, Budget
+from vcon.consolidate import METHODS, Budget, VerifiedConfig
 from vcon.ledger import Event, Ledger
 from vcon.schema import RelationTemplates, TemplateSchema
 
@@ -88,7 +88,8 @@ def test_consolidate_on_template_schema_learns_new_fact():
     sc = TemplateSchema(TEMPLATES, led)
     be = tiny_for(led, sc)
     con = METHODS["verified"](be, sc, Ledger(), Budget(steps=40, lr=0.05, optimizer="adam"),
-                              anchors=[("Brightwell", "headquartered_in")])
+                              anchors=[("Brightwell", "headquartered_in")],
+                              config=VerifiedConfig(contrast=True))
     old = [e for e in led if e.t <= 2]
     con.preload(old)
     con.update([e for e in led if e.t > 2][0])

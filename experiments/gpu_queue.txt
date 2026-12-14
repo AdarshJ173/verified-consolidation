@@ -1,0 +1,6 @@
+# GPU queue (see experiments/gpu_worker.py). One job per line: <id> <real_model.py args>
+# Iteration 1: Qwen3-0.6B, 1 seed, does the tiny-model story hold on a real model?
+q06-naive-s0      --model Qwen/Qwen3-0.6B --method naive    --events 200 --stream-seed 0
+q06-ledger-s0     --model Qwen/Qwen3-0.6B --method ledger   --events 200 --stream-seed 0
+q06-verified-s0   --model Qwen/Qwen3-0.6B --method verified --events 200 --stream-seed 0
+q06-ledger_a2-s0  --model Qwen/Qwen3-0.6B --method ledger   --events 200 --stream-seed 0 --anchor 2

@@ -14,7 +14,7 @@ surprise         replay of the highest-loss buffered examples (as in SuRe)
 self             self-rehearsal: the model answers questions about old keys and
                  is trained on its own answers, unchecked
 ledger           uniform rehearsal of current ledger truth (truth-maintained replay)
-verified         ours: margin-risk scheduling + ledger verification + stale contrast
+verified         ours: margin-risk scheduling + ledger verification (+ optional stale contrast)
 """
 
 from __future__ import annotations
@@ -302,17 +302,17 @@ class VerifiedConfig:
     contrast_weight: float = 0.5
     contrast_gamma: float = 2.0    # hinge target, nats
     verify: bool = True            # ablation: train on model answers without checking
-    schedule: str = "sampled"      # 'sampled' (risk-weighted sampling) | 'greedy' | 'uniform'
+    schedule: str = "sampled"      # 'sampled' (risk-weighted) | 'gain' (r(1-r)-weighted) | 'greedy' | 'uniform'
     alpha: float = 1.0             # sampled: weight = risk**alpha + floor
     floor: float = 0.05            # sampled: minimum weight, keeps coverage of every key
-    contrast: bool = True          # ablation
+    contrast: bool = False         # stale-contrast hinge; off by default: it lowered retention in every run
     forms: str = "varied"          # 'varied': verified value in a random training form; 'qa'
     sketch_dim: int = 0            # >0: interference sketches predict margin change
     sketch_refresh: int = 16       # keys whose margin-gradient sketch is refreshed per update
 
 
 class Verified(Consolidator):
-    """Risk-prioritised, ledger-verified rehearsal with a stale-contrast hinge.
+    """Risk-prioritised, ledger-verified rehearsal, optionally with a stale-contrast hinge.
 
     Risk of each key = P(margin <= 0 now), from the last measured margin plus
     either the interference sketch accumulator or a global drift estimate.
@@ -350,7 +350,13 @@ class Verified(Consolidator):
         # prioritises fading keys while every key keeps a nonzero chance
         scored = []
         for k in keys:
-            w = self.risk(k) ** self.cfg.alpha + self.cfg.floor
+            r = self.risk(k)
+            if self.cfg.schedule == "gain":
+                # expected retention gain of one rehearsal ~ d sigmoid = r(1-r):
+                # peaks at margin 0, ignores both safe and hopeless keys
+                w = (4.0 * r * (1.0 - r)) ** self.cfg.alpha + self.cfg.floor
+            else:
+                w = r ** self.cfg.alpha + self.cfg.floor
             scored.append((self.rng.random() ** (1.0 / w), k))
         scored.sort(reverse=True)
         return [k for _, k in scored[:n]]

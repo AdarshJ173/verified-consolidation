@@ -19,7 +19,8 @@ from .base import Backend, Example
 
 class HFBackend(Backend):
     def __init__(self, model, tokenizer, device: Optional[str] = None, max_len: int = 256,
-                 stop: Sequence[str] = ("\n",)):
+                 stop: Sequence[str] = ("\n",), chunk: int = 32):
+        self.chunk = chunk  # rows per forward pass when scoring/generating without grad
         self.model = model
         self.tok = tokenizer
         self.device = device or next(model.parameters()).device
@@ -74,17 +75,24 @@ class HFBackend(Backend):
     def _token_logprobs(self, prompts, completions):
         ids, att, mask = self._batch(prompts, completions)
         logits = self.model(input_ids=ids, attention_mask=att).logits[:, :-1]
-        lp = torch.log_softmax(logits.float(), -1).gather(-1, ids[:, 1:].unsqueeze(-1)).squeeze(-1)
+        # gather - logsumexp: avoids materialising a float copy of the full log-softmax
+        tgt = logits.gather(-1, ids[:, 1:].unsqueeze(-1)).squeeze(-1).float()
+        lp = tgt - torch.logsumexp(logits.float(), -1)
         return lp, mask
 
     # ---------------------------------------------------------------- Backend
     def seq_logprob(self, prompts, completions, grad: bool = False) -> torch.Tensor:
-        ctx = torch.enable_grad() if grad else torch.no_grad()
-        with ctx:
-            if not grad:
-                self.model.eval()
-            lp, m = self._token_logprobs(list(prompts), list(completions))
+        prompts, completions = list(prompts), list(completions)
+        if grad:
+            lp, m = self._token_logprobs(prompts, completions)
             return (lp * m).sum(-1)
+        self.model.eval()
+        out = []
+        with torch.no_grad():
+            for i in range(0, len(prompts), self.chunk):
+                lp, m = self._token_logprobs(prompts[i:i + self.chunk], completions[i:i + self.chunk])
+                out.append((lp * m).sum(-1))
+        return torch.cat(out) if out else torch.zeros(0, device=self.device)
 
     def loss(self, examples: Sequence[Example]) -> torch.Tensor:
         self.model.train()
@@ -93,6 +101,15 @@ class HFBackend(Backend):
 
     @torch.no_grad()
     def generate(self, prompts: Sequence[str], max_new_tokens: int = 12) -> List[str]:
+        prompts = list(prompts)
+        if len(prompts) > 2 * self.chunk:
+            out: List[str] = []
+            for i in range(0, len(prompts), 2 * self.chunk):
+                out.extend(self._generate(prompts[i:i + 2 * self.chunk], max_new_tokens))
+            return out
+        return self._generate(prompts, max_new_tokens)
+
+    def _generate(self, prompts: List[str], max_new_tokens: int) -> List[str]:
         self.model.eval()
         side = self.tok.padding_side
         self.tok.padding_side = "left"

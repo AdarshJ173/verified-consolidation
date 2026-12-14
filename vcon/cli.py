@@ -63,7 +63,7 @@ def cmd_bench(a):
                     optimizer=a.optimizer, anchor=a.anchor)
     vcfg = None
     if a.method == "verified":
-        vcfg = VerifiedConfig(verify=not a.no_verify, contrast=not a.no_contrast,
+        vcfg = VerifiedConfig(verify=not a.no_verify, contrast=a.contrast and not a.no_contrast,
                               schedule=a.schedule, probe_keys=a.probe_keys, forms=a.forms,
                               sketch_dim=a.sketch_dim, alpha=a.alpha, floor=a.floor)
     res = run(a.method, be, world, stream, budget=budget, eval_cfg=EvalConfig(every=a.eval_every),
@@ -156,7 +156,7 @@ def cmd_consolidate(a):
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
                     optimizer=a.optimizer, anchor=a.anchor)
     cls = METHODS[a.method]
-    kw = {"config": VerifiedConfig(contrast=not a.no_contrast)} if a.method == "verified" else {}
+    kw = {"config": VerifiedConfig(contrast=a.contrast)} if a.method == "verified" else {}
     anchors = sorted({e.key for e in old})
     con = cls(be, schema, Ledger(), budget, seed=a.seed, anchors=anchors, **kw)
     con.preload(old)
@@ -211,7 +211,7 @@ def main(argv=None):
     pb.add_argument("--optimizer", default="sgd", choices=["sgd", "adam"])
     pb.add_argument("--eval-every", type=int, default=100)
     pb.add_argument("--pretrain-steps", type=int, default=1500)
-    pb.add_argument("--schedule", default="sampled", choices=["sampled", "greedy", "uniform"])
+    pb.add_argument("--schedule", default="sampled", choices=["sampled", "gain", "greedy", "uniform"])
     pb.add_argument("--alpha", type=float, default=1.0)
     pb.add_argument("--floor", type=float, default=0.05)
     pb.add_argument("--sketch-dim", type=int, default=0)
@@ -219,7 +219,8 @@ def main(argv=None):
     pb.add_argument("--probe-keys", type=int, default=48)
     pb.add_argument("--forms", default="varied", choices=["varied", "qa"])
     pb.add_argument("--no-verify", action="store_true")
-    pb.add_argument("--no-contrast", action="store_true")
+    pb.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")
+    pb.add_argument("--no-contrast", action="store_true", help="(default; kept for old scripts)")
     pb.add_argument("--threads", type=int, default=4)
     pb.add_argument("--cache", default="runs")
     pb.add_argument("--out", default="results")
@@ -260,7 +261,7 @@ def main(argv=None):
     pc.add_argument("--since", type=int, required=True, help="events with t > since are new writes")
     pc.add_argument("--method", default="verified",
                     choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "verified"])
-    pc.add_argument("--no-contrast", action="store_true")
+    pc.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")
     pc.add_argument("--lora-r", type=int, default=16, help="LoRA rank for hf models (0 = full)")
     pc.add_argument("--steps", type=int, default=4)
     pc.add_argument("--batch", type=int, default=16)
