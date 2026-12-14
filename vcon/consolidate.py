@@ -22,14 +22,15 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import torch
 
 from .backends.base import Backend, Example
 from .ledger import Event, Key, Ledger, normalize
 from .probes import Prober
-from .world import REL, World, anchor_pool, question, restatements
+from .schema import as_schema
+from .world import World, anchor_pool
 
 
 @dataclass
@@ -59,9 +60,13 @@ class Consolidator:
     uses_rehearsal = True
 
     def __init__(self, backend: Backend, world: World, ledger: Ledger, budget: Budget,
-                 seed: int = 0):
+                 seed: int = 0, anchors: Optional[List[Key]] = None):
+        """``world``: a synthetic World or any :class:`~vcon.schema.Schema`.
+        ``anchors``: facts to replay in ``budget.anchor`` slots (default: the
+        world's anchor pool)."""
         self.be = backend
         self.world = world
+        self.schema = as_schema(world)
         self.ledger = ledger
         self.budget = budget
         self.rng = random.Random(f"{self.name}-{seed}")
@@ -70,7 +75,19 @@ class Consolidator:
         self.t = 0
         self.stream_keys: List[Key] = []
         self._stream_set: set = set()
-        self._anchor_pool: List[Key] = anchor_pool(world) if budget.anchor else []
+        if anchors is None and budget.anchor and isinstance(world, World):
+            anchors = anchor_pool(world)
+        self._anchor_pool: List[Key] = list(anchors or []) if budget.anchor else []
+
+    def preload(self, events: Iterable[Event]) -> None:
+        """Register facts the model already holds: they enter the ledger and the
+        rehearsal pool (so later updates protect them) without any training."""
+        for ev in events:
+            self.ledger.append(ev)
+            self.t = max(self.t, ev.t)
+            if ev.key not in self._stream_set:
+                self._stream_set.add(ev.key)
+                self.stream_keys.append(ev.key)
 
     def _make_opt(self) -> torch.optim.Optimizer:
         b = self.budget
@@ -93,7 +110,7 @@ class Consolidator:
 
     # --------------------------------------------------------------- the loop
     def write_examples(self, event: Event, n: int, offset: int) -> List[Example]:
-        forms = restatements(event.key, event.value, 5)
+        forms = self.schema.train_forms(event.key, event.value, 5)
         return [forms[(offset + i) % len(forms)] for i in range(n)]
 
     def update(self, event: Event) -> None:
@@ -125,7 +142,7 @@ class Consolidator:
 
     # ---------------------------------------------------------------- helpers
     def train_form(self, key: Key, value: str, i: int) -> Example:
-        forms = restatements(key, value, 5)
+        forms = self.schema.train_forms(key, value, 5)
         return forms[i % len(forms)]
 
     def past_keys(self, exclude: Key) -> List[Key]:
@@ -148,7 +165,7 @@ class _Buffered(Consolidator):
         self.buffer: List[Example] = []
 
     def after_update(self, event: Event) -> None:
-        self.buffer.extend(restatements(event.key, event.value, 5))
+        self.buffer.extend(self.schema.train_forms(event.key, event.value, 5))
 
 
 class Replay(_Buffered):
@@ -270,7 +287,7 @@ class SelfRehearsal(Consolidator):
         out = []
         for s in range(self.budget.steps):
             ks = self.rng.sample(keys, n)
-            qs = [question(k, self.rng.randrange(2), "train") for k in ks]
+            qs = [self.schema.question(k, self.rng.randrange(2), "train") for k in ks]
             ans = self.be.generate(qs) if qs else []
             self.cost.generations += len(qs)
             out.append([(q, a if a.strip() else "<unk>") for q, a in zip(qs, ans)])
@@ -302,11 +319,12 @@ class Verified(Consolidator):
     """
     name = "verified"
 
-    def __init__(self, backend, world, ledger, budget, seed=0, config: Optional[VerifiedConfig] = None):
-        super().__init__(backend, world, ledger, budget, seed)
+    def __init__(self, backend, world, ledger, budget, seed=0, config: Optional[VerifiedConfig] = None,
+                 anchors=None):
+        super().__init__(backend, world, ledger, budget, seed, anchors)
         from .memory import make_index
         self.cfg = config or VerifiedConfig()
-        self.prober = Prober(world, n_templates=1, split="train")
+        self.prober = Prober(self.schema, n_templates=1, split="train")
         self.index = make_index(self.cfg.sketch_dim)
         self.sketch = None
         if self.cfg.sketch_dim:
@@ -344,14 +362,14 @@ class Verified(Consolidator):
         keys = self.past_keys(event.key)
         self._contrast = []
         for st in self.ledger.stale(event.key):
-            for i in range(len(REL[event.key[1]].train_q)):
-                self._contrast.append((question(event.key, i, "train"), event.value, st))
+            for i in range(self.schema.n_questions(event.key, "train")):
+                self._contrast.append((self.schema.question(event.key, i, "train"), event.value, st))
         if not keys:
             self._chosen = []
             return [[] for _ in range(self.budget.steps)]
         slots = self.budget.rehearsal * self.budget.steps
         chosen = self.choose_keys(keys, slots)
-        qs = [question(k, self.rng.randrange(2), "train") for k in chosen]
+        qs = [self.schema.question(k, self.rng.randrange(2), "train") for k in chosen]
         ans = self.be.generate(qs)
         self.cost.generations += len(qs)
         targets: List[Tuple[Key, str, str]] = []
@@ -400,7 +418,7 @@ class Verified(Consolidator):
     # measurement ----------------------------------------------------------------
     def _margin_grad_sketch(self, k: Key):
         truth, comp, _ = self.prober.candidates(self.ledger, k)
-        q = question(k, 0, "train")
+        q = self.schema.question(k, 0, "train")
         with torch.no_grad():
             s = self.be.seq_logprob([q] * (1 + len(comp)), [truth] + comp)
         j = int(torch.argmax(s[1:]))

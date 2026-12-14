@@ -15,7 +15,7 @@ import torch
 
 from .backends.base import Backend
 from .ledger import Key, Ledger, normalize
-from .world import World, distractors, question
+from .schema import Schema, as_schema
 
 STATES = ("held", "fragile", "latent", "stale", "lost")
 
@@ -39,9 +39,10 @@ class KeyProbe:
 
 
 class Prober:
-    def __init__(self, world: World, n_distractors: int = 4, n_templates: int = 2,
+    def __init__(self, schema, n_distractors: int = 4, n_templates: int = 2,
                  split: str = "eval", chunk: int = 1024):
-        self.world = world
+        """``schema``: a :class:`~vcon.schema.Schema` (or a synthetic ``World``)."""
+        self.schema: Schema = as_schema(schema)
         self.n_distractors = n_distractors
         self.n_templates = n_templates
         self.split = split
@@ -59,7 +60,7 @@ class Prober:
     def candidates(self, ledger: Ledger, key: Key, t: Optional[int] = None) -> Tuple[str, List[str], int]:
         truth = ledger.truth(key, t)
         stale = ledger.stale(key, t)
-        d = [x for x in distractors(self.world, key, truth, self.n_distractors)
+        d = [x for x in self.schema.distractors(key, truth, self.n_distractors)
              if normalize(x) not in {normalize(s) for s in stale}]
         return truth, stale + d, len(stale)
 
@@ -72,7 +73,7 @@ class Prober:
             truth, comp, n_stale = self.candidates(ledger, k, t)
             cands = [truth] + comp
             for i in range(self.n_templates):
-                q = question(k, i, self.split)
+                q = self.schema.question(k, i, self.split)
                 prompts.extend([q] * len(cands))
                 comps.extend(cands)
             layout.append((k, len(cands), n_stale))
@@ -96,7 +97,7 @@ class Prober:
 
     def recall(self, be: Backend, ledger: Ledger, keys: Sequence[Key],
                t: Optional[int] = None) -> Dict[Key, Tuple[Tuple[str, ...], Tuple[str, ...]]]:
-        prompts = [question(k, i, self.split) for k in keys for i in range(self.n_templates)]
+        prompts = [self.schema.question(k, i, self.split) for k in keys for i in range(self.n_templates)]
         answers = be.generate(prompts) if prompts else []
         self.generations += len(prompts)
         out = {}
