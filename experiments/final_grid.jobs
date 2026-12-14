@@ -1,0 +1,36 @@
+main ledger --method ledger --stream-seed 0
+main verified --method verified --stream-seed 0
+main replay --method replay --stream-seed 0
+main sm2 --method sm2 --stream-seed 0
+main surprise --method surprise --stream-seed 0
+main naive --method naive --stream-seed 0
+main self --method self --stream-seed 0
+scarce ledger_r2 --method ledger --rehearsal 2 --stream-seed 0
+scarce verified_r2 --method verified --rehearsal 2 --stream-seed 0
+scarce verified_gain_r2 --method verified --schedule gain --rehearsal 2 --stream-seed 0
+anchor ledger_a2 --method ledger --anchor 2 --stream-seed 0
+anchor verified_a2 --method verified --anchor 2 --stream-seed 0
+main ledger --method ledger --stream-seed 1
+main verified --method verified --stream-seed 1
+main replay --method replay --stream-seed 1
+main sm2 --method sm2 --stream-seed 1
+main surprise --method surprise --stream-seed 1
+main naive --method naive --stream-seed 1
+main self --method self --stream-seed 1
+scarce ledger_r2 --method ledger --rehearsal 2 --stream-seed 1
+scarce verified_r2 --method verified --rehearsal 2 --stream-seed 1
+scarce verified_gain_r2 --method verified --schedule gain --rehearsal 2 --stream-seed 1
+anchor ledger_a2 --method ledger --anchor 2 --stream-seed 1
+anchor verified_a2 --method verified --anchor 2 --stream-seed 1
+main ledger --method ledger --stream-seed 2
+main verified --method verified --stream-seed 2
+main replay --method replay --stream-seed 2
+main sm2 --method sm2 --stream-seed 2
+main surprise --method surprise --stream-seed 2
+main naive --method naive --stream-seed 2
+main self --method self --stream-seed 2
+scarce ledger_r2 --method ledger --rehearsal 2 --stream-seed 2
+scarce verified_r2 --method verified --rehearsal 2 --stream-seed 2
+scarce verified_gain_r2 --method verified --schedule gain --rehearsal 2 --stream-seed 2
+anchor ledger_a2 --method ledger --anchor 2 --stream-seed 2
+anchor verified_a2 --method verified --anchor 2 --stream-seed 2
