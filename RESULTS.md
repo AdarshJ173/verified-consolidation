@@ -1,0 +1,130 @@
+# Results
+
+Every number here is reproducible: `experiments/final_grid.sh` (about 4 CPU-hours) followed by
+`python experiments/make_tables.py`. Defaults were tuned on a separate stream (seed 100) and then
+frozen before the test streams (seeds 0, 1, 2) were run.
+
+All TinyGPT runs: 1.8M params, invented world, 1,000 sequential updates. Equal
+training budget per update (4 SGD steps × 16 examples, 8 rehearsal slots per step,
+optimizer reset per update). Exact match on held-out wordings. Mean ± sample std
+over test stream seeds. "AUC" = mean retention over the 10 evaluation points.
+"extra fwd / update" = probe + generation + contrast passes per update (training
+examples are 64 per update for every method).
+
+## 1. Final grid (test streams 0, 1, 2)
+
+Tracks:
+* **main**: default budget.
+* **scarce**: rehearsal slots cut from 8 to 2 per step.
+* **anchor**: 2 of 16 slots per step replay base facts from a pool disjoint
+  from the locality set.
+
+
+### anchor
+
+| method | seeds | Retention@1000 | Retention AUC | Stale answers | Overwrite acc. | Locality | extra fwd / update |
+|---|---|---|---|---|---|---|---|
+| verified_a2 | 3 | 83.9 ± 2.1 | 89.6 ± 0.3 | 0.3 ± 0.1 | 87.3 ± 2.3 | 28.4 ± 4.2 | 278 |
+| ledger_a2 | 3 | 83.2 ± 0.3 | 88.3 ± 0.5 | 0.7 ± 0.3 | 85.0 ± 1.6 | 29.2 ± 6.5 | 0 |
+
+### main
+
+| method | seeds | Retention@1000 | Retention AUC | Stale answers | Overwrite acc. | Locality | extra fwd / update |
+|---|---|---|---|---|---|---|---|
+| verified | 3 | 81.1 ± 2.8 | 87.6 ± 1.5 | 0.1 ± 0.1 | 85.1 ± 0.4 | 8.0 ± 2.1 | 278 |
+| ledger | 3 | 77.7 ± 1.6 | 84.9 ± 1.2 | 0.7 ± 0.3 | 77.8 ± 3.0 | 8.2 ± 2.5 | 0 |
+| replay | 3 | 66.0 ± 1.3 | 74.6 ± 2.7 | 8.2 ± 0.6 | 50.4 ± 2.9 | 10.8 ± 3.5 | 0 |
+| sm2 | 3 | 53.9 ± 3.3 | 67.3 ± 2.6 | 7.1 ± 1.6 | 44.1 ± 4.8 | 7.2 ± 1.3 | 32 |
+| surprise | 3 | 18.0 ± 2.0 | 30.9 ± 3.4 | 2.2 ± 0.3 | 16.9 ± 1.0 | 5.6 ± 1.7 | 37 |
+| self | 3 | 10.1 ± 0.8 | 30.0 ± 1.0 | 1.6 ± 0.8 | 10.3 ± 1.1 | 4.2 ± 0.8 | 32 |
+| naive | 3 | 8.3 ± 4.8 | 15.9 ± 4.3 | 1.5 ± 1.0 | 7.3 ± 3.7 | 5.5 ± 2.4 | 0 |
+
+### scarce
+
+| method | seeds | Retention@1000 | Retention AUC | Stale answers | Overwrite acc. | Locality | extra fwd / update |
+|---|---|---|---|---|---|---|---|
+| verified_gain_r2 | 3 | 25.6 ± 2.2 | 41.1 ± 2.4 | 1.5 ± 0.1 | 28.2 ± 1.8 | 7.6 ± 2.1 | 256 |
+| verified_r2 | 3 | 24.1 ± 2.9 | 40.4 ± 1.9 | 1.5 ± 0.5 | 25.9 ± 3.2 | 6.8 ± 1.6 | 256 |
+| ledger_r2 | 3 | 24.7 ± 2.3 | 38.2 ± 0.4 | 1.6 ± 0.3 | 24.2 ± 3.1 | 8.2 ± 3.3 | 0 |
+
+* verified − ledger (AUC, paired over 3 seeds): +2.7 pts, range [+2.3, +3.3]
+* ledger − replay (AUC, paired over 3 seeds): +10.2 pts, range [+8.5, +11.9]
+* verified_r2 − ledger_r2 (AUC, paired over 3 seeds): +2.2 pts, range [+0.6, +3.7]
+* verified_gain_r2 − ledger_r2 (AUC, paired over 3 seeds): +3.0 pts, range [+1.0, +5.5]
+* ledger_a2 − ledger (AUC, paired over 3 seeds): +3.4 pts, range [+3.0, +4.2]
+* verified_a2 − verified (AUC, paired over 3 seeds): +2.0 pts, range [+0.6, +3.2]
+
+## 2. Tuning sweep (separate stream seed 100, single seed: used to pick defaults)
+
+`_nc` means no stale-contrast loss and `_c` means with it. The schedules are
+`sampled` (risk-weighted sampling), `greedy` (top-risk), `uniform`, and `sketch`
+(count-sketch margin prediction, d=4096).
+
+| method | N | seeds | retention | stale_rate | overwrite_acc | locality | two_hop | acquisition | retention AUC | extra fwd/update |
+|---|---|---|---|---|---|---|---|---|---|---|
+| v_sketch_nc | 1000 | 1 | 76.0 | 0.2 | 79.5 | 10.2 | 6.0 | 99.1 | 82.0 | 278 |
+| ledger | 1000 | 1 | 75.1 | 0.7 | 77.4 | 11.0 | 4.8 | 98.6 | 79.9 | 0 |
+| v_sampled_nc | 1000 | 1 | 74.9 | 0.3 | 82.6 | 9.8 | 8.4 | 99.1 | 81.9 | 278 |
+| v_probe96_nc | 1000 | 1 | 74.7 | 0.5 | 78.3 | 10.0 | 7.2 | 98.4 | 81.1 | 512 |
+| v_sampled_c | 1000 | 1 | 73.1 | 0.2 | 76.7 | 9.2 | 9.6 | 98.7 | 79.3 | 298 |
+| v_alpha2_nc | 1000 | 1 | 72.6 | 0.5 | 75.7 | 12.0 | 6.0 | 98.9 | 81.0 | 278 |
+| v_uniform_nc | 1000 | 1 | 71.7 | 1.2 | 73.1 | 12.8 | 6.0 | 98.5 | 80.8 | 263 |
+| v_floor03_nc | 1000 | 1 | 71.7 | 0.4 | 73.1 | 10.2 | 3.6 | 98.4 | 81.1 | 278 |
+| v_greedy_nc | 1000 | 1 | 70.6 | 0.1 | 78.3 | 11.2 | 7.2 | 98.9 | 75.3 | 280 |
+
+
+## 3. First 1000-update runs (stream 0, single seed, older defaults)
+
+Kept because they show the effect of the stale-contrast loss and the forms option.
+
+| method | N | seeds | retention | stale_rate | overwrite_acc | locality | two_hop | acquisition | retention AUC | extra fwd/update |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ledger | 1000 | 1 | 78.0 | 0.5 | 78.1 | 8.5 | 4.8 | 99.4 | 85.8 | 0 |
+| verified_nocontrast | 1000 | 1 | 77.3 | 0.1 | 83.4 | 7.2 | 6.0 | 99.2 | 81.7 | 279 |
+| verified_varied_uniform | 1000 | 1 | 74.6 | 0.1 | 77.4 | 8.5 | 3.6 | 98.6 | 83.1 | 273 |
+| verified_varied | 1000 | 1 | 72.6 | 0.1 | 76.7 | 8.8 | 4.8 | 98.9 | 80.2 | 292 |
+| verified | 1000 | 1 | 71.4 | 0.1 | 75.1 | 8.2 | 8.3 | 98.2 | 77.0 | 293 |
+| replay | 1000 | 1 | 66.6 | 7.3 | 54.1 | 9.8 | 3.6 | 99.8 | 75.1 | 0 |
+| naive | 1000 | 1 | 10.3 | 1.3 | 9.9 | 6.8 | 8.3 | 97.9 | 17.3 | 0 |
+| self | 1000 | 1 | 7.0 | 1.0 | 7.8 | 4.5 | 6.0 | 93.5 | 27.7 | 32 |
+
+## 4. Interference-sketch fidelity
+
+Pearson correlation between predicted and actual margin change of 192 fact
+panels after h updates. `exact` uses the exact first-order term ⟨∇m, Δθ⟩; dNNN
+uses count sketches of dimension NNN.
+
+| horizon | n | lost | exact | d=256 | d=1024 | d=4096 | d=16384 |
+|---|---|---|---|---|---|---|---|
+| h1 | 192 | 0 | 0.98 | 0.40 | 0.58 | 0.76 | 0.91 |
+| h5 | 192 | 7 | 0.90 | 0.41 | 0.58 | 0.71 | 0.81 |
+| h20 | 192 | 10 | 0.92 | 0.33 | 0.47 | 0.69 | 0.86 |
+
+Lost-fact AUC: margin alone 0.64–0.68; margin + exact prediction 0.84–0.86. Only
+7–10 facts were lost in the panel, so this needs a bigger panel.
+
+## 5. Real model, first look (Qwen3-0.6B + LoRA r16, Adam lr 3e-4, CPU, 6 updates)
+
+The base model answered 62/66 capitals correctly under a one-shot QA format. 31
+are held out for locality and 31 can serve as anchors.
+
+| run | new-fact retention | capitals kept (locality) |
+|---|---|---|
+| ledger replay, no anchors | 60% | **3%** |
+| ledger replay, 2 anchor slots of 16 | 60% | **61%** |
+
+Without anchors, after 6 updates the model answers "capital of China?" with
+"Shanrou" and "capital of Nepal?" with "Kavai": invented-sounding names like the
+ones it was trained on. With anchors it answers Beijing and Buenos Aires again.
+
+Tiny sample. The full GPU track (`experiments/real_model.py`, 200 updates, 3 seeds, 0.6B and 1.7B) is pending.
+
+## 6. Honest caveats
+
+* 3 seeds per row. Paired differences are given with their range across seeds.
+* `verified` uses about 4× more forward passes per update than `ledger`
+  (inference only, no extra training). At equal *total* compute the comparison
+  could change.
+* Every method destroys most pretrained knowledge at 1,000 updates (locality
+  about 9%), even with anchors (26–32%).
+* The model is tiny and the world is synthetic. The real-model evidence is so far 6 updates.

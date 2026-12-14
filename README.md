@@ -20,11 +20,34 @@ published retention after only 20 sequential fact edits is 46%
 
 ## Results (TinyGPT, 1.8M params, CPU, 1,000 sequential updates, equal budget)
 
-<!-- RESULTS-TABLE -->
+Mean ± std over 3 test streams. AUC is mean retention across the run. Stale means answering a value the ledger has since overwritten.
+
+| method | Retention@1000 | Retention AUC | stale answers | extra forward passes / update |
+|---|---|---|---|---|
+| **verified** (ours) | **81.1 ± 2.8** | **87.6 ± 1.5** | **0.1%** | 278 |
+| ledger replay (current truth, uniform) | 77.7 ± 1.6 | 84.9 ± 1.2 | 0.7% | 0 |
+| buffer replay | 66.0 ± 1.3 | 74.6 ± 2.7 | 8.2% | 0 |
+| spaced repetition (SM-2) | 53.9 ± 3.3 | 67.3 ± 2.6 | 7.1% | 32 |
+| surprise-prioritised replay | 18.0 ± 2.0 | 30.9 ± 3.4 | 2.2% | 37 |
+| unchecked self-rehearsal | 10.1 ± 0.8 | 30.0 ± 1.0 | 1.6% | 32 |
+| naive fine-tuning | 8.3 ± 4.8 | 15.9 ± 4.3 | 1.5% | 0 |
 
 What the numbers say:
 
-<!-- RESULTS-FINDINGS -->
+1. **The ledger is most of the win.** Replaying the *current* truth instead of a raw
+   buffer adds about 10 AUC points (range across seeds: 8.5 to 11.9). Stale answers fall from 8% to under 1%.
+2. **Margin-based scheduling adds a small, consistent gain:** +2.7 AUC over ledger
+   replay, positive on every seed (range 2.3 to 3.3). It costs extra inference for
+   probing; training compute is equal.
+3. **Training on your own unchecked answers collapses.** It ends below naive
+   fine-tuning, as the retention model predicts ([THEORY §5](docs/THEORY.md)).
+4. **Rehearse where the gain is, not where the risk is.** Greedy "most at risk
+   first" is the worst schedule ([THEORY §7.2](docs/THEORY.md)).
+5. **Pushing down stale values hurts**, because values are shared across facts. That loss is off by default.
+6. **Every method erodes pretrained knowledge.** Replaying 2 of 16 slots of
+   already-known facts (anchors) adds +3.4 AUC and lifts locality from 8% to 29%.
+   On Qwen3-0.6B, 6 updates without anchors cut known capitals from 100% to 3%;
+   with anchors, 61% were kept. That real-model check is preliminary.
 
 Full tables, curves and ablations: [`RESULTS.md`](RESULTS.md). Theory: [`docs/THEORY.md`](docs/THEORY.md).
 
