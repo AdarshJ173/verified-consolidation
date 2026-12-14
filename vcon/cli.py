@@ -169,7 +169,7 @@ def cmd_consolidate(a):
     schema = _load_schema(a, full)
     be = _load_backend(a.model, lora_r=a.lora_r, device=a.device, dtype=a.dtype)
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
-                    optimizer=a.optimizer, anchor=a.anchor)
+                    optimizer=a.optimizer, anchor=a.anchor, kl_weight=a.kl_weight)
     cls = METHODS[a.method]
     kw = {"config": VerifiedConfig(contrast=a.contrast)} if a.method == "verified" else {}
     anchors = sorted({e.key for e in old})
@@ -289,7 +289,7 @@ def main(argv=None):
     pc = sub.add_parser("consolidate", help="train ledger events after --since into a model")
     model_args(pc)
     pc.add_argument("--since", type=int, required=True, help="events with t > since are new writes")
-    pc.add_argument("--method", default="verified",
+    pc.add_argument("--method", default="ledger",
                     choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "ledger_loss",
                              "ledger_sm2", "verified", "ewc", "distill"])
     pc.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")
@@ -297,7 +297,10 @@ def main(argv=None):
     pc.add_argument("--steps", type=int, default=4)
     pc.add_argument("--batch", type=int, default=16)
     pc.add_argument("--rehearsal", type=int, default=8)
-    pc.add_argument("--anchor", type=int, default=0)
+    pc.add_argument("--anchor", type=int, default=0,
+                    help="rehearsal slots per step spent on old (pre --since) facts")
+    pc.add_argument("--kl-weight", type=float, default=0.0,
+                    help="KL-to-base penalty on old facts (0.5 was best on Qwen3; see RESULTS 0b)")
     pc.add_argument("--lr", type=float, default=0.1)
     pc.add_argument("--optimizer", default="sgd", choices=["sgd", "adam"])
     pc.add_argument("--seed", type=int, default=0)

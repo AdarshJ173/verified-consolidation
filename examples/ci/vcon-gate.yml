@@ -1,0 +1,44 @@
+# Release gate for a fine-tuned checkpoint: copy to .github/workflows/ in your repo.
+#
+# Fails the pull request if the new adapter forgets facts the previous release
+# knew, or answers any fact with a value the ledger has overwritten.
+# Assumes: knowledge/ledger.jsonl + knowledge/templates.json in the repo, the
+# candidate adapter in out/adapter (built by an earlier job or step), and the
+# previous release's audit stored as a release asset or committed file.
+# Needs a runner that can load the model (a GPU runner for anything over ~1B).
+
+name: knowledge-gate
+
+on:
+  pull_request:
+    paths: ["knowledge/**", "train/**"]
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest          # or your self-hosted GPU runner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "vcon[hf] @ git+https://github.com/AdarshJ173/verified-consolidation"
+
+      # ... build or download the candidate adapter into out/adapter here ...
+
+      - name: Audit against the previous release
+        run: |
+          vcon audit --model hf:Qwen/Qwen3-0.6B --adapter out/adapter \
+            --ledger knowledge/ledger.jsonl --templates knowledge/templates.json \
+            --baseline knowledge/audit-release.json \
+            --max-drop 0.02 --max-stale 0.0 --max-regressed 5 \
+            --out audit-candidate.json
+        # exit code 1 on failure: the step (and the PR check) goes red
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: knowledge-audit
+          path: audit-candidate.json

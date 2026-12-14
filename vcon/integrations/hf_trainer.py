@@ -31,7 +31,8 @@ class LedgerAuditCallback(TrainerCallback):
     def __init__(self, ledger, schema, tokenizer, every_n_steps: int = 200,
                  keys: Optional[list] = None, tau: float = 1.0, max_facts: int = 0,
                  stop_if_retention_below: Optional[float] = None,
-                 stop_if_stale_above: Optional[float] = None, max_len: int = 256):
+                 stop_if_stale_above: Optional[float] = None, max_len: int = 256,
+                 readout: str = "generate", chat: bool = False):
         self.ledger = ledger
         self.schema = schema
         self.tok = tokenizer
@@ -43,14 +44,17 @@ class LedgerAuditCallback(TrainerCallback):
         self.min_ret = stop_if_retention_below
         self.max_stale = stop_if_stale_above
         self.max_len = max_len
+        self.readout = readout   # "generate" or "mcq" (see vcon.probes.Prober)
+        self.chat = chat         # wrap questions in the tokenizer's chat template
         self.history: List[dict] = []
         self.last: Optional[AuditReport] = None
 
     def _run(self, model, state):
         was_training = model.training
         model.eval()
-        be = HFBackend(model, self.tok, device=next(model.parameters()).device, max_len=self.max_len)
-        rep = audit(be, self.ledger, self.schema, keys=self.keys, tau=self.tau,
+        be = HFBackend(model, self.tok, device=next(model.parameters()).device, max_len=self.max_len,
+                       chat=self.chat)
+        rep = audit(be, self.ledger, self.schema, keys=self.keys, tau=self.tau, readout=self.readout,
                     meta={"step": state.global_step})
         if was_training:
             model.train()
