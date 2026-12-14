@@ -18,7 +18,7 @@ e1b-wd1           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-ev
 e1b-noreset       --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --no-reset-opt
 # Experiments 2 + 3 on Qwen3-1.7B: equal-compute kill test, every arm ending with weights vs RAG
 # (200 updates + the friends' cities for 2-hop questions; no guardrail, as in the CPU kill test)
-e2-ledger         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4
+e2b-ledger        --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4
 e2-ledger-s9      --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --steps 9
 e2-verified       --model Qwen/Qwen3-1.7B --method verified    --events 200 --two-hop --rag-eval --lr 3e-4
 e2-ledger_loss    --model Qwen/Qwen3-1.7B --method ledger_loss --events 200 --two-hop --rag-eval --lr 3e-4

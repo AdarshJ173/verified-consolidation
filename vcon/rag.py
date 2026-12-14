@@ -109,17 +109,34 @@ def context_prompt(facts: Sequence[str], question: str, qa_format: str) -> str:
     return "Facts:\n" + "\n".join(facts) + "\n\n" + qa_format.format(q=question)
 
 
+def _batches(prompts: Sequence[str], max_batch: int, char_budget: int) -> List[List[int]]:
+    """Index batches whose total prompt length stays under a budget (long contexts, small batches)."""
+    out: List[List[int]] = []
+    cur: List[int] = []
+    for i in sorted(range(len(prompts)), key=lambda i: len(prompts[i])):
+        longest = max([len(prompts[j]) for j in cur] + [len(prompts[i])])
+        if cur and (len(cur) >= max_batch or longest * (len(cur) + 1) > char_budget):
+            out.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        out.append(cur)
+    return out
+
+
 def run_queries(be, queries: Sequence[Query], qa_format: str, store: Optional[FactStore] = None,
-                mode: str = "none", k: int = 8, chunk: int = 16) -> Dict[str, Dict[str, float]]:
+                mode: str = "none", k: int = 8, chunk: int = 16,
+                char_budget: int = 24000) -> Dict[str, Dict[str, float]]:
     """Accuracy and cost per query kind for one reader (weights alone if ``mode='none'``)."""
     prompts = []
     for q in queries:
         facts = [] if mode == "none" or store is None else store.retrieve(mode, q.prompt_q, k)
         prompts.append(context_prompt(facts, q.prompt_q, qa_format))
     t0 = time.perf_counter()
-    answers: List[str] = []
-    for i in range(0, len(prompts), chunk):
-        answers.extend(be.generate(prompts[i:i + chunk]))
+    answers: List[str] = [""] * len(prompts)
+    for idx in _batches(prompts, chunk, char_budget):  # padded batch = longest prompt x batch size
+        for i, a in zip(idx, be.generate([prompts[i] for i in idx])):
+            answers[i] = a
     ms = 1000 * (time.perf_counter() - t0) / max(1, len(prompts))
     ntok = [len(be.tok(p, add_special_tokens=False)["input_ids"]) for p in prompts] \
         if hasattr(be, "tok") and callable(be.tok) else [len(p.split()) for p in prompts]
