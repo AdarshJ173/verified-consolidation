@@ -147,6 +147,11 @@ symbols 100%; antonyms 100%. Reproduce: `experiments/gpu_queue.txt`, ids `e2*`, 
 | **ledger, 9 steps** (compute-matched to verified) | 432 | 2.00 | **96.6** | 96 | 0 | 0 | 39 | −3.8 | −13.9 | **0** | **0** |
 | ledger, lr 1e-4 | 192 | 0.83 | 83.6 | 89 | 0 | 52 | 87 | +7.2 | +2.1 | **93** | **91** |
 | ledger + **capital anchors** | 192 | 0.80 | 89.1 | 92 | 0 | **92** | **97** | **+11.9** | **+10.5** | 68 | 91 |
+| ledger + KL-to-base 0.5 (general text) | 320 | 1.59* | 90.9 | 90 | 0 | 0 | 81 | +2.8 | −5.0 | 63 | **97** |
+
+\* ran alone on the GPU, so its wall time is not comparable with the others.
+Every run's scalars: [`results/real/summary.csv`](results/real/summary.csv); every
+locality column: [`results/real/locality.md`](results/real/locality.md).
 
 What it shows:
 
@@ -158,7 +163,9 @@ What it shows:
    other lr-3e-4 arm without anchors (capitals cloze 65 vs 39, within margin positive).
    That is one seed and a small effect; it is the one claim in favour of margins
    that survives, and it needs replication before anyone relies on it.
-3. **Learning rate and same-type anchors dominate everything else.** lr 1e-4 keeps
+3. **Learning rate and same-type anchors dominate everything else** (KL-to-base 0.5,
+   the best 0.6B guardrail, repeats its 0.6B pattern on 1.7B: out-of-type facts
+   kept at 63–97%, capitals still 0%). lr 1e-4 keeps
    symbols and antonyms at 91–93% and half the capitals, for 8 AUC points of retention.
    Capital anchors keep capitals at 92% with the same compute as plain ledger.
    Both effects are far larger than any difference between schedulers.
@@ -326,10 +333,14 @@ Tiny sample. The full GPU track (`experiments/real_model.py`, 200 updates, 3 see
 
 ## 6. Honest caveats
 
-* 3 seeds per row. Paired differences are given with their range across seeds.
-* `verified` uses about 4× more forward passes per update than `ledger`
-  (inference only, no extra training). At equal *total* compute the comparison
-  could change.
-* Every method destroys most pretrained knowledge at 1,000 updates (locality
-  about 9%), even with anchors (26–32%).
-* The model is tiny and the world is synthetic. The real-model evidence is so far 6 updates.
+* TinyGPT rows: 3 seeds, paired differences with their range across seeds.
+  Real-model rows (§0b–§0d): **one stream seed each**. Differences of a few points
+  between real-model arms are within what a second seed could reverse.
+* `verified` uses about 2× the total compute of `ledger` per update. At equal total
+  compute it loses (§0, §0c); the §1 comparison is at equal *training* budget only.
+* Every method damages pretrained knowledge. On TinyGPT at 1,000 updates locality is
+  about 9% (26–32% with anchors). On Qwen3, same-type anchors or a lower learning
+  rate are needed to keep known facts of the stream's answer type.
+* The world is invented, the real models are small (0.6B, 1.7B), LoRA only, one
+  learning-rate schedule. Two-hop and synthesis use 31 and 11 queries.
+* Per-fact cloze results were not saved for the real-model runs (§0c item 5).
