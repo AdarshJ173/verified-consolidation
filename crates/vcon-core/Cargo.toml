@@ -1,0 +1,10 @@
+[package]
+description = "Ledger and memory index for verified consolidation of language-model knowledge"
+license = "Apache-2.0"
+name = "vcon-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"

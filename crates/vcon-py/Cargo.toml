@@ -1,0 +1,15 @@
+[package]
+name = "vcon-py"
+version = "0.1.0"
+edition = "2021"
+description = "Python bindings (vcon_core) for the verified-consolidation ledger and memory index"
+license = "Apache-2.0"
+
+[lib]
+name = "vcon_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+core_lib = { package = "vcon-core", path = "../vcon-core" }
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py310"] }
+numpy = "0.23"
