@@ -179,4 +179,69 @@ class PyLedger:
         return led
 
 
+class RustLedger:
+    """Same API as :class:`PyLedger`, backed by ``vcon_core.Ledger`` (Rust)."""
+
+    def __init__(self, _inner=None) -> None:
+        import vcon_core  # noqa: F401
+        self._l = _inner if _inner is not None else vcon_core.Ledger()
+
+    def append(self, event: Event) -> str:
+        return self._l.append(event.t, event.subject, event.relation, event.value, event.source)
+
+    def extend(self, events: Iterable[Event]) -> None:
+        for e in events:
+            self.append(e)
+
+    def __len__(self) -> int:
+        return len(self._l)
+
+    def __iter__(self) -> Iterator[Event]:
+        return (Event(*x) for x in self._l.events())
+
+    @property
+    def head(self) -> str:
+        return self._l.head
+
+    def truth(self, key: Key, t: Optional[int] = None) -> Optional[str]:
+        return self._l.truth(key[0], key[1], t)
+
+    def stale(self, key: Key, t: Optional[int] = None) -> List[str]:
+        return self._l.stale(key[0], key[1], t)
+
+    def history(self, key: Key) -> List[Event]:
+        return [Event(*x) for x in self._l.history(key[0], key[1])]
+
+    def keys(self, t: Optional[int] = None) -> List[Key]:
+        return [tuple(k) for k in self._l.keys(t)]
+
+    def check(self, key: Key, answer: str, t: Optional[int] = None) -> str:
+        return self._l.check(key[0], key[1], answer, t)
+
+    def verify_chain(self) -> bool:
+        return self._l.verify_chain()
+
+    def to_jsonl(self, path: str) -> None:
+        self._l.to_jsonl(path)
+
+    @classmethod
+    def from_jsonl(cls, path: str) -> "RustLedger":
+        import vcon_core
+        return cls(vcon_core.Ledger.from_jsonl(path))
+
+
+def rust_available() -> bool:
+    try:
+        import vcon_core  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+# The default is the reference implementation: identical results everywhere,
+# no build step. Use RustLedger (or make_ledger(prefer_rust=True)) at scale.
 Ledger = PyLedger
+
+
+def make_ledger(prefer_rust: bool = False):
+    return RustLedger() if prefer_rust and rust_available() else PyLedger()

@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "vcon-core"
+version = "0.1.0"
+description = "Rust core (ledger + memory index) for vcon"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = ["numpy>=1.24"]
+
+[tool.maturin]
+module-name = "vcon_core"
+features = ["pyo3/extension-module"]
