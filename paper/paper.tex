@@ -1,0 +1,443 @@
+\documentclass[conference]{IEEEtran}
+% Build: latexmk -pdf paper.tex   (or: pdflatex, bibtex, pdflatex, pdflatex)
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{balance}
+
+\definecolor{inkblue}{HTML}{1B64BE}
+\hypersetup{colorlinks=true,linkcolor=inkblue,citecolor=inkblue,urlcolor=inkblue,
+  pdftitle={Auditing What a Language Model Knows Against a Ledger of Truth},
+  pdfauthor={AdarshJ173},
+  pdfkeywords={continual learning, catastrophic forgetting, knowledge audit, language models}}
+
+\newcommand{\ledger}{\mathcal{L}}
+\newcommand{\T}{T_t}
+\newcommand{\Sset}{S_t}
+\newcommand{\vcon}{\texttt{vcon}}
+
+\begin{document}
+
+\title{Auditing What a Language Model Knows Against a Ledger of Truth: Per-Fact Forgetting Diagnostics and Compute-Matched Baselines for Writing Facts into Weights}
+
+\author{\IEEEauthorblockN{AdarshJ173}
+\IEEEauthorblockA{Independent researcher\\
+\url{https://github.com/AdarshJ173/verified-consolidation}}}
+
+\maketitle
+
+\begin{abstract}
+Every fine-tune changes what a language model knows, yet practitioners rarely know which facts were lost, which were only made harder to reach, and which were replaced by values that are no longer true. We present \vcon{}, an open-source system that audits a model fact by fact against an append-only, hash-chained ledger of truth. For each fact it measures exact-match recall on held-out wordings and a recognition margin against stale values and distractors, and it assigns one of five states: held, fragile, latent, stale or lost. Audits can be diffed and used as a release gate. Alongside the audit we release a benchmark of compute-accounted baselines for writing changing facts into weights, which we used to test our own proposal: margin-scheduled, ledger-verified rehearsal. On a 1.8M-parameter model over 1,000 sequential updates (three test seeds), ledger replay beats buffer replay by 10.2 AUC points and removes stale answers. Margin scheduling adds 2.7 points at equal training examples but loses by 8.8 points at equal total compute. On Qwen3-0.6B and 1.7B with LoRA (single seed each), the collapse of known capitals after writing invented facts is mostly not erasure: the truth still wins a cloze sentence for 77--97\% of capitals, and replaying a few known facts of the same answer type restores direct recall from 0\% to 77--92\%. Weights and retrieval tie on direct questions, but weights answer only 3--10\% of two-hop questions, against 97\% for two-step retrieval. We report these negative results as findings and give practical rules for keeping a deployed model current.
+\end{abstract}
+
+\begin{IEEEkeywords}
+continual learning, catastrophic forgetting, knowledge auditing, language models, experience replay, knowledge editing, retrieval-augmented generation, LoRA
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\IEEEPARstart{A}{\,}language model stores what it knows in one shared set of weights. Writing a new fact into those weights moves them, and because the same weights hold every old fact, the write can move old facts too. This is catastrophic interference~\cite{mccloskey1989}, and it is the reason that teams who fine-tune models (on new products, new policies, a changed org chart) cannot easily say what their model still knows afterwards.
+
+Two practical questions follow. First, \emph{measurement}: after a training run, which facts that mattered are still answered correctly, which are recognised but no longer produced, and which have been replaced by an old value that has since changed? Benchmark scores aggregate this away, and an LLM judge introduces its own errors. Second, \emph{writing}: when facts arrive one at a time and some of them overwrite earlier ones, what is the cheapest way to get them into the weights without damaging the rest, and how should methods be compared fairly?
+
+This paper answers both with one system and an honest record of what worked. Our starting hypothesis was that the model should rehearse the facts that its own \emph{recognition margin} says are at risk, and that every rehearsal target should be checked against an external record of truth before it is trained (``verified consolidation''). We built the record of truth, a probing engine, a scheduler and a compute meter, and then ran the experiment that could kill the idea: compare against plain replay at equal total compute. The scheduler lost. What survived is the measurement layer, which turned out to be the more useful product, together with a set of diagnostics on real models that we did not expect.
+
+\textbf{Contributions.}
+\begin{enumerate}
+\item \textbf{A per-fact knowledge audit.} We define recall and a recognition margin against stale values and same-type distractors, and a five-state taxonomy (held, fragile, latent, stale, lost) computed with exact matching against a hash-chained ledger and no LLM judge (Sections~\ref{sec:formal} and~\ref{sec:system}).
+\item \textbf{A system design} with a Rust core and a Python reference implementation, a diff that excludes rewritten facts so that new writes cannot hide collateral damage, a CI release gate, and a Hugging Face Trainer callback (Section~\ref{sec:system}).
+\item \textbf{A compute-accounted benchmark} of eleven writing methods on a contamination-free invented world, with total cost counted in forward-pass equivalents (Sections~\ref{sec:writing}--\ref{sec:setup}).
+\item \textbf{Measured negative results:} at equal compute, margin-scheduled verified rehearsal loses to plain ledger replay with more steps; once a ledger exists, verification does not change any training target; contrast against stale values hurts; and gradient sketches are not worth their memory (Section~\ref{sec:results}).
+\item \textbf{Real-model diagnoses} on Qwen3-0.6B and 1.7B: collateral forgetting of known facts of the stream's answer type is mostly \emph{latent} (a shifted output prior), same-type anchors undo it, and weights do not compose facts the way a two-step retriever does (Section~\ref{sec:results}).
+\end{enumerate}
+
+All code, results, figures and this paper are public~\cite{vcon2026}. TinyGPT results use three test seeds; every Qwen3 result is a single seed and is labelled as such.
+
+% =====================================================================
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Continual knowledge learning.} Jang et al.\ separate retaining, updating and acquiring knowledge~\cite{jang2022ckl} and build TemporalWiki from Wikipedia diffs~\cite{jang2022temporalwiki}. A recent study writes invented facts into Qwen3 one at a time and finds that varied restatements, not repetition, make a fact retrievable later~\cite{oneill2026}; we extend that protocol from 20 to 1,000 updates and add overwrites and a stale-answer rate. Much measured forgetting is recoverable~\cite{spurious2025}, and verification of a fact can survive after generation fails, so edited models may accept both an old and a new value~\cite{davidson2026}. Our \emph{latent} and \emph{stale} states measure exactly these conditions.
+
+\textbf{Regularisation and replay.} EWC~\cite{kirkpatrick2017} and distillation to the previous model~\cite{li2017lwf} constrain weights or outputs; experience replay~\cite{rolnick2019} and DER++~\cite{buzzega2020der} rehearse stored examples or logits; Ibrahim et al.\ show that a small replay share plus learning-rate re-warming suffices for continued pre-training~\cite{ibrahim2024}. Replay schedulers for language models time reviews with SM-2~\cite{wozniak1990,atreya2026srt}, forgetting curves~\cite{ebbinghaus1885,feng2026forever} or surprise~\cite{hazard2025sure}; MIR picks the examples a virtual update would hurt most~\cite{aljundi2019mir}. All of these schedule over stored \emph{examples}. When a fact changes, a stored example of its old value becomes a liability. A ledger schedules over \emph{keys} and always replays current truth.
+
+\textbf{Prioritising by learnability.} Forgetting events~\cite{toneva2019}, dataset cartography~\cite{swayamdipta2020}, ASER~\cite{shim2021aser} and RHO-LOSS~\cite{mindermann2022rho} select examples that are learnable but not yet learnt. Our gain weighting and our \texttt{ledger\_loss} baseline are instances of this idea.
+
+\textbf{Self-generated replay and collapse.} Self-synthesized rehearsal~\cite{huang2024ssr} and self-distillation~\cite{sdft2026} train on the model's own outputs. Training on recursively generated data degrades models~\cite{shumailov2024} unless real data is kept~\cite{gerstgrasser2024}, and a verifier bounds the damage by its own knowledge~\cite{escaping2025}. Our self-rehearsal baseline is a small, controlled instance.
+
+\textbf{Knowledge editing and external memory.} Locate-then-edit methods (ROME~\cite{meng2022rome}, MEMIT~\cite{meng2023memit}, AlphaEdit~\cite{fang2025alphaedit}) and lifelong editors with side memories (WISE~\cite{wang2024wise}, GRACE~\cite{hartvigsen2023grace}, MELO~\cite{yu2024melo}) write facts into specific parameters. SERAC keeps edits in an explicit store~\cite{mitchell2022serac}, and MQuAKE shows that edits rarely propagate to multi-hop questions while a memory-based reader does better~\cite{zhong2023mquake}. Separately learned facts do not compose (the two-hop curse~\cite{balesni2024twohop}; the reversal curse~\cite{berglund2024reversal}). We reproduce the two-hop result with LoRA on Qwen3 and compare it with retrieval-augmented readers~\cite{lewis2020rag,robertson2009bm25} at measured prompt cost.
+
+\textbf{Gradient sketches.} Random projections preserve inner products~\cite{achlioptas2001}; CountSketch~\cite{charikar2002} and feature hashing~\cite{weinberger2009} make them cheap. TRAK~\cite{park2023trak} and LESS~\cite{xia2024less} project gradients for attribution and data selection; we use the same estimator to predict interference.
+
+\textbf{What is new.} Replay, truth stores, sketches, boundary prioritisation and KL anchoring all exist. Our contribution is narrower: a judge-free per-fact audit with a stale-aware margin and state taxonomy; a benchmark that reports total compute for every method; and measured results, positive and negative, on when each ingredient matters.
+
+% =====================================================================
+\section{Problem Formulation}
+\label{sec:formal}
+
+\subsection{Ledger, truth and stale values}
+A fact is a pair $(k,v)$ with key $k=(\text{subject},\text{relation})$ and a short string value $v$. The ledger $\ledger$ is an append-only sequence of events $e_i=(t_i,k_i,v_i)$ with non-decreasing timestamps. It defines the truth function and the stale set
+\begin{align}
+\T(k) &= v_j,\quad j=\max\{i : k_i=k,\ t_i\le t\}, \label{eq:truth}\\
+\Sset(k) &= \{v_i : k_i=k,\ t_i\le t\}\setminus\{\T(k)\}. \label{eq:stale}
+\end{align}
+Each record stores the SHA-256 hash of its predecessor, so any change to history breaks the chain~\cite{haber1991}. The model is never a source of truth; it is only checked against $\ledger$.
+
+\subsection{Recall and recognition}
+Each relation has question templates for training $Q_{\text{train}}$ and for evaluation $Q_{\text{eval}}$, which are disjoint, so evaluation tests use of a fact rather than recitation of a training string. For a question $q$ and value $v$, the score is the teacher-forced log-likelihood $s_\theta(v\mid q)=\sum_j \log p_\theta(v_j\mid q,v_{<j})$. \emph{Recall} is exact match of the greedy answer, $E_\theta(k,q)=\mathbb{1}[\mathrm{greedy}_\theta(q)=\T(k)]$, under a match rule (exact, prefix, contains or regex) and an alias list. The \emph{recognition margin} against a candidate set $C(k)=\Sset(k)\cup\{n\text{ same-type distractors}\}$ is
+\begin{align}
+m_\theta(k,q) &= s_\theta(\T(k)\mid q) - \max_{v'\in C(k)} s_\theta(v'\mid q), \label{eq:margin}\\
+m_\theta(k) &= \min_{q\in Q_{\text{eval}}(k)} m_\theta(k,q). \label{eq:minmargin}
+\end{align}
+A positive margin means the model ranks the truth above every competitor, including every value that used to be true. The margin is continuous, so it shrinks before recall fails, and it is negative in the ``both values accepted'' state even when greedy decoding happens to produce the new value~\cite{davidson2026}. A margin probe costs $1+|C(k)|$ short teacher-forced forward passes, with no generation and no judge.
+
+\subsection{Five states of a fact}
+Fig.~\ref{fig:states} shows how the audit assigns a state from recall, the margin and a threshold $\tau$ (1~nat by default). \emph{Held} facts are recalled with margin above $\tau$; \emph{fragile} facts are recalled but close to flipping; \emph{latent} facts are not recalled, yet the truth still outscores every competitor; \emph{stale} facts are answered with an overwritten value; \emph{lost} facts are none of these. The latent state is the one that aggregate accuracy hides, and it turned out to dominate collateral forgetting on real models (Section~\ref{sec:res-latent}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\columnwidth]{figures/diag_states.pdf}
+\caption{How \vcon{} assigns a state to one fact (\texttt{vcon/probes.py}). Recall is exact match on every held-out wording; $m(k)$ is the minimum margin over wordings against stale values and same-type distractors; $\tau=1$~nat.}
+\label{fig:states}
+\end{figure}
+
+\subsection{Metrics}
+After the final update of a stream of $N$ events we report: \emph{retention}, the share of written keys recalled on $Q_{\text{eval}}$; \emph{retention AUC}, the mean retention over ten evenly spaced checkpoints; \emph{overwrite accuracy}, retention on keys whose value changed; \emph{stale rate}, the share of answers that are a value in $\Sset(k)$; \emph{locality}, exact match on facts the model knew before the stream; \emph{composition}, two-hop questions whose parts are both in the ledger; and \emph{cost}, total compute per update (Section~\ref{sec:cost}). All grading is exact match against $\ledger$.
+
+% =====================================================================
+\section{System Design}
+\label{sec:system}
+
+\subsection{Architecture}
+Fig.~\ref{fig:arch} shows the components. The \emph{ledger} and the per-key \emph{memory index} (margins, sketches, risk ranking) live in a Rust crate, \texttt{vcon-core}, with PyO3 bindings and a pure-Python reference implementation of identical semantics. Parity tests check that hashes are byte-identical (fuzzed with Unicode, control characters and JSON escapes) and that lookups agree exactly. Installing without a Rust toolchain still works. The \emph{probe engine}, \emph{consolidators} and \emph{backends} are Python and PyTorch~\cite{paszke2019pytorch}: TinyGPT for the benchmark and Hugging Face Transformers~\cite{wolf2020transformers} with optional LoRA~\cite{hu2022lora} for real models. The \emph{retrieval readers} put ledger facts into the prompt of the base model, so weights and retrieval are compared on the same facts.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/diag_architecture.pdf}
+\caption{System architecture. Truth (blue) is kept in a hash-chained ledger and templates. Measurement (orange) probes the model and produces diff-able per-fact audit reports, which a CI gate turns into a ship or roll-back decision. Writing (green) is a set of compute-accounted baselines. Retrieval readers serve the same ledger at query time.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Data flow}
+Fig.~\ref{fig:dfd} is a level-1 data-flow diagram of a \emph{knowledge release}. Changes enter from a system of record (1.0) and are appended to the ledger (D1). The probe (2.0) reads truth and stale sets from D1, evaluation wordings from D2, and the model weights; classification (3.0) writes per-fact states to D3. The gate (4.0) compares two audits against thresholds from the engineer or CI. Consolidation (5.0) replays ledger truth with training wordings into a new adapter (D4), and queries (6.0) are answered from the adapter, from retrieved ledger facts, or from both.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/diag_dfd.pdf}
+\caption{Level-1 data-flow diagram. Grey boxes are external entities, rounded boxes are processes, and D1--D4 are data stores. The dashed flow is the release decision.}
+\label{fig:dfd}
+\end{figure}
+
+\subsection{Invariants}
+\begin{enumerate}
+\item \textbf{The model is never the source of truth.} Every training target that is not a restatement of the incoming event is a ledger value, or a model output that matched it exactly.
+\item \textbf{No stale training.} No example teaching a value in $\Sset(k)$ is trained at time $t$.
+\item \textbf{Disjoint templates.} Evaluation wordings are never trained on.
+\item \textbf{Counted compute.} Every method's total compute is reported (Section~\ref{sec:cost}); equal training examples is not equal compute.
+\item \textbf{Determinism.} Given a seed, the world, stream and probe sets are byte-identical across machines.
+\end{enumerate}
+
+\subsection{Audit, diff and gate}
+\texttt{vcon audit} probes a set of keys and writes a JSON report with one record per fact (truth, stale values, state, answers, verdicts) and aggregate retention and stale rate. Reports record their \emph{readout}, either greedy generation (recall) or lettered multiple choice (recognition), and two reports with different readouts cannot be diffed. \texttt{vcon diff} classifies every fact that moved to a worse state, and excludes facts that were rewritten between the two audits, so that a release cannot hide collateral damage behind the facts it intentionally changed. \texttt{vcon gate} fails a release when retention drops by more than a threshold (default 2 points) or the stale rate exceeds one (default 1\%). A Trainer callback runs the same audit during fine-tuning and can stop training when retention falls.
+
+\subsection{Compute accounting}
+\label{sec:cost}
+Equal training examples per update hides the cost of probing and generation. We count total compute in forward-pass equivalents per update:
+\begin{equation}
+\mathrm{fwd} = 3\,n_{\text{train}} + n_{\text{probe}} + 4\,n_{\text{gen}} + 3\,n_{\text{contrast}} + 4\,n_{\text{KL}},
+\label{eq:cost}
+\end{equation}
+where a training example costs a forward and a backward pass, a scored pair one forward, a short generation four, an extra gradient example three, and a KL-to-base example four. Every method in this paper uses 64 training examples per update (192 fwd-equiv) plus its own overhead.
+
+\subsection{Core performance}
+Table~\ref{tab:rust} compares the Python reference with the Rust core on one million events and keys (4 shared CPU cores, sketch dimension 64). Hash-chain verification and per-key truth lookups are 3.6--4.5$\times$ faster.
+
+\begin{table}[t]
+\centering
+\caption{Ledger and memory-index operations at $10^6$ keys}
+\label{tab:rust}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+operation & Python ref. & Rust \\
+\midrule
+append $10^6$ events & 3.92 s & 1.75 s \\
+truth and stale set, per key & 6.8 $\mu$s & 1.5 $\mu$s \\
+verify hash chain & 2.59 s & 0.71 s \\
+sketch update, $10^6$ keys (NumPy BLAS) & 25 ms & 14 ms \\
+top-1000 risk of $10^6$ keys & 1.98 s & 0.62 s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Writing Facts into Weights}
+\label{sec:writing}
+
+\subsection{Why writes damage old facts}
+One gradient step $\Delta\theta=-\eta g_u$ on a new update $u$ changes the margin of an old fact $k$, to first order, by
+\begin{equation}
+\Delta m_k \approx \langle \nabla_\theta m_k, \Delta\theta\rangle = -\eta\,\langle \nabla_\theta m_k, g_u\rangle .
+\label{eq:interference}
+\end{equation}
+Damage is governed by gradient alignment, not by elapsed time, which is why time-based review schedules~\cite{wozniak1990,ebbinghaus1885} are a poor fit for neural memory.
+
+\textbf{Interference sketches.} To evaluate~\eqref{eq:interference} for every stored key we keep a CountSketch~\cite{charikar2002} $z_k=P\nabla_\theta m_k\in\mathbb{R}^d$, where $P$ hashes each parameter to one of $d$ buckets with a random sign. For any $a,b$,
+\begin{equation}
+\mathbb{E}\,\langle Pa,Pb\rangle=\langle a,b\rangle,\qquad \mathrm{Var}\,\langle Pa,Pb\rangle\le \tfrac{2}{d}\,\|a\|^2\|b\|^2,
+\label{eq:sketch}
+\end{equation}
+so the predicted margin after a candidate update is one $d$-dimensional dot product per key:
+\begin{equation}
+\hat m_k = m_k - \eta\,\langle z_k, P g_u\rangle .
+\label{eq:predict}
+\end{equation}
+
+\subsection{Verified consolidation}
+At each update the \texttt{verified} consolidator (i)~writes varied restatements of the new fact from $Q_{\text{train}}$; (ii)~scores every key's risk $r_k=\sigma(-\hat m_k/s)$; (iii)~samples rehearsal keys with weight $r_k^\alpha$ plus a floor; (iv)~lets the model answer each selected key and checks the answer against $\T(k)$, training on the model's answer if it matches and on the ledger value otherwise; and (v)~optionally adds a hinge that pushes stale values down,
+\begin{equation}
+\mathcal{L}_{\text{contrast}} = \sum_{v'\in \Sset(k)} \max\!\bigl(0,\ \gamma - [s_\theta(\T(k)\mid q)-s_\theta(v'\mid q)]\bigr).
+\label{eq:contrast}
+\end{equation}
+
+\subsection{A toy model of why verification matters}
+Abstract each fact as known or not known. Per update, an unrehearsed known fact is knocked out with probability $p$; a rehearsed fact is protected with probability $a$ and, if not known, repaired with probability $\rho$; each fact is rehearsed at rate $r=B/N$ for budget $B$. With a repair channel the stationary retention is
+\begin{equation}
+R^\star = \frac{r\rho}{r\rho + p(1-ra)} \;\approx\; \frac{1}{1+Np/(B\rho)} \quad (r\ \text{small}),
+\label{eq:toy}
+\end{equation}
+which decays hyperbolically in $N/B$. Unverified self-rehearsal reinforces wrong answers, so $\rho=0$, ``not known'' is absorbing, and $R_t\to 0$ whenever $p(1-ra)>0$. A loop with no external source of truth cannot correct its own errors; the ledger is that source.
+
+\subsection{Rehearse where the gain is}
+If one rehearsal raises a margin by $\delta$ and a key fails with probability $\sigma(-m/s)$, the expected gain of a slot is
+\begin{equation}
+G(m) \approx \tfrac{\delta}{s}\,\sigma'(m/s) = \tfrac{\delta}{s}\,r(1-r),
+\label{eq:gain}
+\end{equation}
+which vanishes for safe keys ($r\approx 0$) and for hopeless ones ($r\approx 1$). Greedy top-risk selection spends the budget on the second group; the \texttt{gain} schedule weights keys by $r(1-r)$.
+
+\subsection{Baselines}
+We compare eleven methods under the same per-update budget: \texttt{naive} fine-tuning on the new fact only; \texttt{replay} of a reservoir buffer of past training examples~\cite{rolnick2019}; \texttt{sm2}, SM-2 intervals over that buffer~\cite{wozniak1990}; \texttt{surprise}, replay prioritised by loss at storage time~\cite{hazard2025sure}; \texttt{self}, rehearsal on the model's own unchecked answers; \texttt{ledger}, uniform replay of current ledger truth; \texttt{ledger\_loss}, ledger replay sampled by the current loss on the truth~\cite{mindermann2022rho}; \texttt{ledger\_sm2}, SM-2 over ledger keys; \texttt{verified}, as above; \texttt{ewc}, online-Fisher EWC~\cite{kirkpatrick2017} without replay; and \texttt{distill} to the pre-update model~\cite{li2017lwf}. Two guardrails can be added to any method: \emph{anchors}, a few known facts replayed in 2 of 16 slots, and \emph{KL-to-base} on general text~\cite{buzzega2020der}.
+
+% =====================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\textbf{Invented world.} A deterministic generator builds people from 48 first and 48 last names, 40 cities, and jobs and pets, with four relations (\texttt{lives\_in}, \texttt{works\_as}, \texttt{owns}, \texttt{friend\_of}), each with three statement forms and disjoint training and evaluation questions. Because every fact is invented, no model has seen it before, so the benchmark cannot be contaminated.
+
+\textbf{TinyGPT.} A 4-layer, 4-head, 192-dimensional decoder (1.8M parameters, word-level vocabulary) is pre-trained on 300 base entities for 6,000 AdamW steps until it answers held-out questions about them. A stream then delivers 1,000 events: 45\% introduce a new entity, 25\% overwrite a value that is currently true (30\% of those overwrite a pretrained fact), and the rest add facts about known entities. Each update gets 4 SGD steps of 16 examples (lr 0.1), of which 8 are rehearsal slots, and the optimizer is reset per update. Defaults were tuned on stream seed 100 and frozen before test streams 0, 1 and 2 were run; we report the mean and the range over the three test seeds, with paired differences. The full grid takes about 4 CPU-hours.
+
+\textbf{Qwen3.} Qwen3-0.6B and Qwen3-1.7B~\cite{qwen3} with LoRA rank 16, Adam with lr $3\times10^{-4}$ unless noted, 4 steps of 16 examples per update. Experiment~1 writes 100 updates into 0.6B; Experiments~2 and~3 write 200 events with two-hop structure (237 updates) into 1.7B. Locality is measured only on facts the base model answered correctly before training: 30 held-out world capitals (29 other known capitals form the anchor pool), 27 chemical symbols and 22 antonyms. Each capital is read three ways: one-shot QA exact match, the rank of the truth among real capitals in a cloze sentence (``The capital of Japan is'')~\cite{petroni2019}, and two margins in QA format, \emph{within} (truth minus the best other real capital) and \emph{shift} (truth minus the best invented stream city). Before training, 0.6B scores 100\% on capitals QA and cloze, with within $+9.3$ and shift $+26.2$ nats; 1.7B scores 100\% with $+16.9$ and $+46.3$.
+
+\textbf{Retrieval readers.} After training, the same facts are asked as 1-hop questions, 31 two-hop questions (``In what city does the friend of X live?'') and 11 synthesis questions that combine several facts. Readers are the trained weights alone, or the base model with ledger facts in its prompt: \texttt{entity} (facts naming the subject), \texttt{iterative} (entity lookup, then a second lookup on the answer), \texttt{bm25} (top 8 by BM25~\cite{robertson2009bm25}) and \texttt{full} (the whole ledger).
+
+\textbf{Hardware and cost.} TinyGPT runs on CPU. Qwen3 runs used one RTX 4090 for about 1.1 hours, with three jobs sharing it, for a total GPU cost of about US\$1. Wall time per update is therefore comparable only within a table.
+
+% =====================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Equal training budget: the ledger is the active ingredient}
+Fig.~\ref{fig:retention} and Table~\ref{tab:main} show the TinyGPT grid. Ledger replay keeps 77.7\% of all facts after 1,000 updates, against 66.0\% for buffer replay and 8.3\% for naive fine-tuning, and its stale rate is 0.7\% against 8.2\%: replaying stored examples re-teaches values that have since changed. Paired over seeds, ledger beats replay by 10.2 AUC points [8.5, 11.9]. Self-rehearsal ends barely above naive (10.1\% vs 8.3\%), as~\eqref{eq:toy} predicts for a loop with no repair channel. SM-2 and surprise scheduling over a buffer are worse than uniform buffer replay. Verified consolidation is best at 81.1\% and 87.6 AUC, $+2.7$ [2.3, 3.3] over ledger replay, but it spends 278 extra forward passes per update to get there.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_retention.pdf}
+\caption{Retention of every fact written so far, TinyGPT, equal training examples per update. Lines are the mean over test seeds 0--2 and bands the min--max range.}
+\label{fig:retention}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{TinyGPT, 1,000 updates, equal training examples (mean $\pm$ s.d., 3 test seeds)}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+method & Ret.@1000 & AUC & stale & overwr. & fwd/upd \\
+\midrule
+verified & \textbf{81.1}$\pm$2.8 & \textbf{87.6}$\pm$1.5 & \textbf{0.1} & \textbf{85.1} & 438 \\
+ledger & 77.7$\pm$1.6 & 84.9$\pm$1.2 & 0.7 & 77.8 & 192 \\
+replay (buffer) & 66.0$\pm$1.3 & 74.6$\pm$2.7 & 8.2 & 50.4 & 192 \\
+sm2 (buffer) & 53.9$\pm$3.3 & 67.3$\pm$2.6 & 7.1 & 44.1 & 224 \\
+surprise & 18.0$\pm$2.0 & 30.9$\pm$3.4 & 2.2 & 16.9 & 229 \\
+self & 10.1$\pm$0.8 & 30.0$\pm$1.0 & 1.6 & 10.3 & 319 \\
+naive & 8.3$\pm$4.8 & 15.9$\pm$4.3 & 1.5 & 7.3 & 192 \\
+\midrule
+ledger + anchors & 83.2$\pm$0.3 & 88.3$\pm$0.5 & 0.7 & 85.0 & 192 \\
+verified + anchors & 83.9$\pm$2.1 & 89.6$\pm$0.3 & 0.3 & 87.3 & 438 \\
+\bottomrule
+\end{tabular}
+\\[2pt]\parbox{\columnwidth}{\footnotesize Percent. Both \emph{verified} rows measured 564 fwd-equiv including 31 generations per update that never changed a target (Section~\ref{sec:discussion}); 438 excludes them.}
+\end{table}
+
+\subsection{The kill test: at equal compute, plain replay wins}
+\label{sec:res-kill}
+The comparison above holds training examples fixed, not compute. Fig.~\ref{fig:pareto} and Table~\ref{tab:kill} spend verified's probe budget on extra ledger-replay steps instead. Ledger replay with 9 steps (432 fwd-equiv, slightly less than verified) reaches 96.5 AUC and beats verified by $+8.8$ points [7.3, 10.0] on every seed. Cheap schedulers over the ledger match verified at about half its compute: loss-scheduled replay reaches 87.9 at 239 fwd-equiv and SM-2 over ledger keys 88.6 at 223. Cutting verified's probes to 8 or 12 keys, or to every fourth update, costs 1.4--2.2 points. Regularisation without replay fails: EWC ends at 16.4 AUC and distillation to the pre-update model at 16.5, both at naive's level. Under this budget the binding constraint is the number of gradient steps per update, not which keys are rehearsed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_pareto.pdf}
+\caption{Retention AUC against total compute per update (TinyGPT, 3 test seeds; whiskers are min--max). The blue line is uniform ledger replay with 4, 9 and 10 steps; orange points are margin-scheduled variants. EWC (16.4 AUC, 240) and distillation (16.5, 823) are off the chart.}
+\label{fig:pareto}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Kill test: TinyGPT at matched total compute (3 test seeds)}
+\label{tab:kill}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+method & fwd/upd & AUC & $\Delta$ vs verified [range] \\
+\midrule
+ledger, 10 steps & 480 & 97.2$\pm$0.4 & $+9.5$ [$+8.5$, $+10.8$] \\
+ledger, 9 steps & 432 & 96.5$\pm$0.3 & $+8.8$ [$+7.3$, $+10.0$] \\
+ledger\_sm2 & 223 & 88.6$\pm$1.2 & $+1.0$ [$+0.8$, $+1.3$] \\
+ledger\_loss & 239 & 87.9$\pm$1.2 & $+0.3$ [$-0.4$, $+0.9$] \\
+verified (48 probe keys) & 438 & 87.6$\pm$1.5 & 0 \\
+verified, 12 probe keys & 255 & 86.2$\pm$1.7 & $-1.4$ [$-2.1$, $-0.3$] \\
+verified, probe every 4th & 253 & 86.0$\pm$1.3 & -- \\
+verified, 8 probe keys & 234 & 85.4$\pm$1.4 & -- \\
+ledger, 4 steps & 192 & 84.9$\pm$1.2 & $-2.7$ [$-3.3$, $-2.3$] \\
+EWC, $\lambda=100$ & 240 & 16.4$\pm$4.9 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Guardrails for pretrained knowledge}
+Every method damages what the model knew: on TinyGPT at 1,000 updates locality is about 9\%. Anchors (2 of 16 slots replaying base facts disjoint from the locality set) raise it to 26--32\% and also improve retention by 3.4 AUC points [3.0, 4.2]. On the tuning seed, KL-to-base with weight 1 raises locality from 11.0\% to 56.5\% for 1.7$\times$ the compute, but stale answers rise from 0.7\% to 3.0\%, because the base distribution also pulls towards \emph{old} values (Table~\ref{tab:kl}).
+
+\begin{table}[t]
+\centering
+\caption{Guardrails on ledger replay (TinyGPT, tuning seed 100, one run each)}
+\label{tab:kl}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+guardrail & fwd/upd & Ret.@1000 & locality & stale \\
+\midrule
+none & 192 & 75.1 & 11.0 & 0.7 \\
+anchors, 2 of 16 slots & 192 & \textbf{79.7} & 30.8 & 1.0 \\
+KL-to-base, weight 0.1 & 320 & 75.4 & 26.0 & 0.8 \\
+KL-to-base, weight 1 & 320 & 73.5 & \textbf{56.5} & 3.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Interference sketches are accurate but too large}
+Fig.~\ref{fig:sketch} compares predicted and measured margin changes for 192 facts, 1, 5 and 20 updates ahead. The exact first-order term~\eqref{eq:interference} correlates at $r=0.90$--$0.98$, so interference is predictable. The sketch needs $d=16{,}384$ to reach $r=0.81$--$0.91$; at $d=4{,}096$ it improved tuning-seed AUC by only 0.1 point over a scalar drift estimate. At a million keys, $d=16{,}384$ floats per key is about 65.5\,GB. Adding the exact prediction to the margin raised the AUC for detecting lost facts from 0.64--0.68 to 0.84--0.86, but only 7--10 facts were lost in the panel. The sketch stays in the code as a diagnostic and is off by default.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_sketch.pdf}
+\caption{Fidelity of the interference prediction: Pearson correlation between predicted and measured margin change of 192 facts, by sketch dimension and horizon. Dashed lines: the exact first-order term with no sketch.}
+\label{fig:sketch}
+\end{figure}
+
+\subsection{Qwen3-0.6B: collateral forgetting is mostly latent}
+\label{sec:res-latent}
+Writing 100 updates of invented facts into Qwen3-0.6B drives exact-match QA on 30 held-out capitals from 100\% to 0\% for almost every method (Fig.~\ref{fig:latent}, single seed). The audit shows that this is mostly not erasure. With ledger replay the truth still wins the cloze sentence for 77--97\% of capitals (60\% when Adam moments persist across updates), and the \emph{within} margin stays positive ($+0.7$ to $+4.4$ nats): the truth still beats every other real capital. What flips is the \emph{shift} margin, to between $-0.6$ and $-8.8$ nats: in QA format the model now prefers invented stream city names (``Japan $\rightarrow$ Neizaka''). The stream taught ``a question whose answer is a city gets an invented name'', and that output prior overrides real capitals, even at lr $3\times10^{-5}$ where the stream itself is barely learned. These facts moved from held to latent. Naive fine-tuning is different: its within margin turns negative and cloze rank falls to 37--50\%, which is real damage.
+
+Only anchors of the same answer type undo the shift. Replaying 29 other known capitals in 2 of 16 slots restores held-out capitals to 77\% QA and 93\% cloze, with shift $+7.2$ nats, and keeps chemical symbols at 94\%. Out-of-type guardrails (author anchors, KL-to-base on general text, L2 to the base weights) protect symbols and antonyms but leave capitals at 0--7\%. KL-to-base at 0.5 gives the best stream retention (97.3\%) for 1.7$\times$ the compute. Keeping Adam moments across updates is worse on every axis than resetting them.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_latent.pdf}
+\caption{Qwen3-0.6B after 100 updates (single seed). For 30 held-out capitals, orange is recall (one-shot QA exact match) and blue is recognition (truth ranks first among real capitals in a cloze sentence). The gap between them is the latent state. Before training both are 100\%. Arms use lr $3\times10^{-4}$ unless noted.}
+\label{fig:latent}
+\end{figure}
+
+\subsection{Qwen3-1.7B: the kill test repeats, with a locality cost}
+Table~\ref{tab:qwen17} and Fig.~\ref{fig:tradeoff} repeat the comparison on Qwen3-1.7B over 237 updates (single seed). The kill rule fires again: 9-step ledger replay beats verified on retention (96.6 vs 93.8 AUC) at similar compute, and loss-scheduled replay matches verified (93.5) at 57\% of its compute. But the extra steps are not free: the 9-step arm takes chemical symbols and antonyms from 100\% to 0\%. Verified keeps more locality than any other lr-$3\times10^{-4}$ arm without anchors (capitals cloze 65 vs 39, within margin positive); this is the one result in favour of margins that survives, and it needs replication. Buffer replay leaves 10\% of answers stale, and every ledger arm has 0\%. Learning rate and same-type anchors dominate everything else: lr $10^{-4}$ keeps symbols and antonyms at 91--93\% and half the capitals for 8 AUC points, and capital anchors keep capitals at 92\% with the same compute as plain ledger replay. Five quite different arms land on exactly 39\% capitals cloze; this looks like a shared collapse state rather than five independent measurements, and per-fact cloze results were not saved to confirm it.
+
+\begin{table}[t]
+\centering
+\caption{Qwen3-1.7B + LoRA, 237 updates (single seed)}
+\label{tab:qwen17}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+arm & fwd & AUC & stale & cap. & cloze & sym. & ant. \\
+\midrule
+naive & 192 & 9.7 & 1 & 0 & 39 & 8 & 48 \\
+replay (buffer) & 192 & 77.3 & \textbf{10} & 0 & 39 & 3 & 86 \\
+ledger & 192 & 91.3 & 0 & 0 & 39 & 13 & 91 \\
+ledger\_loss & 234 & 93.5 & 0 & 0 & 39 & 8 & 88 \\
+verified & 412 & 93.8 & 0 & 0 & 65 & 22 & 83 \\
+ledger, 9 steps & 432 & \textbf{96.6} & 0 & 0 & 39 & 0 & 0 \\
+\midrule
+ledger, lr $10^{-4}$ & 192 & 83.6 & 0 & 52 & 87 & \textbf{93} & 91 \\
++ capital anchors & 192 & 89.1 & 0 & \textbf{92} & \textbf{97} & 68 & 91 \\
++ KL-to-base 0.5 & 320 & 90.9 & 0 & 0 & 81 & 63 & \textbf{97} \\
+\bottomrule
+\end{tabular}
+\\[2pt]\parbox{\columnwidth}{\footnotesize Percent; \emph{cap.}: held-out capitals, one-shot QA; \emph{cloze}: capitals cloze rank; \emph{sym.}, \emph{ant.}: chemical symbols and antonyms, one-shot QA. Before training all locality columns are 100.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_tradeoff.pdf}
+\caption{Retention and locality on Qwen3-1.7B (single seed). Above the rule: scheduler and replay arms at lr $3\times10^{-4}$. Below: guardrail arms. More gradient steps buy stream retention by spending knowledge the model already had; same-type anchors protect it at no extra compute.}
+\label{fig:tradeoff}
+\end{figure}
+
+\subsection{Weights versus retrieval}
+Fig.~\ref{fig:rag} asks the same facts through weights and through retrieval on Qwen3-1.7B (single seed). On 1-hop questions they tie (92--97\%), and the weights answer with half the prompt (28 vs 53--58 tokens) and no retrieval step. Weights do not compose: a model that learned both ``X's friend is Y'' and ``Y lives in C'' answers ``where does X's friend live?'' 3--10\% of the time, while one extra lookup in an iterative retriever gets 96.8\%, the two-hop curse~\cite{balesni2024twohop} reproduced with LoRA. Writing the composed fact itself raises two-hop to 80.6\%, at the price of 37 extra writes that cost locality (antonyms 66\% vs 91\%). No weight-trained arm answers more than 1 of 11 synthesis questions; BM25 retrieval answers 10. Putting the whole ledger in the prompt is the worst retrieval option: 40$\times$ the tokens and 6$\times$ the latency (193 vs 32 ms) of targeted retrieval, and less accurate on all three kinds of question.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_rag.pdf}
+\caption{Weights versus retrieval on Qwen3-1.7B (single seed). Above the rule: answers from trained weights alone. Below: the base model reading ledger facts from its prompt. 31 two-hop and 11 synthesis queries, so one query is 3.2 and 9.1 points. The base model with no context scores 0 on all three.}
+\label{fig:rag}
+\end{figure*}
+
+% =====================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\textbf{Given a ledger, verification does not change training targets.} The verified step trains on the model's answer if it equals $\T(k)$ after normalisation, and on $\T(k)$ otherwise. Both branches therefore train on the ledger value, so the generations spent on checking never changed a target, which is why we exclude them from verified's cost. Verification matters where targets would otherwise come from the model (self-rehearsal, self-distillation, synthetic replay); with a ledger, measuring the model is useful for scheduling, auditing and gating only.
+
+\textbf{Contrast against stale values hurts.} Values are shared across subjects: many people live in the same city. By~\eqref{eq:interference}, the gradient that lowers $p(\text{Lisbon})$ for one person lowers it for every key whose truth is Lisbon. In the benchmark the hinge~\eqref{eq:contrast} lowered both retention and overwrite accuracy, while plain rehearsal of the new value kept stale answers at or below 0.5\%. It is off by default.
+
+\textbf{Scheduling only matters when rehearsal is scarce.} By~\eqref{eq:toy}, each key is rehearsed about every $N/B$ updates. When that interval is short compared with the time a fact takes to decay, uniform replay covers everything. With rehearsal cut from 8 to 2 slots per step, the gain schedule~\eqref{eq:gain} beats ledger replay by 3.0 AUC points [1.0, 5.5], but all methods fall to about 40 AUC, and we did not rerun this track at matched compute.
+
+\textbf{Practical rules.} (1)~Keep a ledger of truth and replay current truth, never a buffer of past examples: it removes stale answers. (2)~Spend compute on gradient steps before spending it on smarter scheduling, and measure locality while you do, because more steps cost known facts. (3)~When writing facts of a type the model already knows (places, people, dates), replay a small pool of \emph{known} facts of the same type; use KL-to-base for everything else. (4)~Put a fact in the weights when it is asked about directly and often; serve compositions and aggregates from the ledger at query time. (5)~Gate every release on a per-fact audit diff that excludes the facts you meant to change.
+
+% =====================================================================
+\section{Limitations and Threats to Validity}
+\label{sec:limits}
+Every Qwen3 result is a single stream seed; differences of a few points between real-model arms could be reversed by a second seed. The real models are small (0.6B and 1.7B), trained with LoRA only and one learning-rate schedule. The world is invented, which removes contamination but also realism, and real facts have richer surface forms than our templates. Two-hop and synthesis use 31 and 11 queries. Per-fact cloze results for the real-model runs were not saved, so the shared 39\% floor is unconfirmed, and the raw per-run JSON of the GPU runs was not copied off the machine; their scalar results are in the repository. We have not compared against knowledge editors (ROME, MEMIT, AlphaEdit, WISE) on the same stream. Exact match can undercount correct answers with unexpected surface forms; aliases and match modes reduce but do not remove this.
+
+% =====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+We set out to show that margin-scheduled, ledger-verified rehearsal is a better way to write changing facts into a language model. At equal total compute it is not: plain replay of ledger truth with more gradient steps wins, and cheap loss or SM-2 scheduling over the ledger matches the margin scheduler at half its cost. What holds up is the ledger itself, which removes stale answers, and the measurement it enables. A per-fact audit with a stale-aware margin showed that collateral forgetting on real models is mostly latent, a shifted output prior that same-type anchors undo, and that weights hold direct facts as well as retrieval but cannot compose them. We release \vcon{} as an audit and a fair benchmark so that the next method, including any knowledge editor, can be tested against these baselines at counted compute.
+
+% =====================================================================
+\section*{Reproducibility}
+Every number in this paper comes from files in the repository~\cite{vcon2026}: \texttt{results/final} and \texttt{results/kill} (TinyGPT, per-run JSON with ledger head hash and code version), \texttt{results/sketch\_fidelity.json}, and \texttt{results/real/summary.csv} and \texttt{locality.md} (Qwen3 scalars). \texttt{experiments/final\_grid.sh} and \texttt{kill\_grid.sh} rerun the TinyGPT grids on CPU; \texttt{experiments/gpu\_queue.txt} lists the Qwen3 runs. \texttt{paper/figures/make\_figures.py} rebuilds every figure from those files and writes the plotted numbers to CSV. The package is MIT-licensed, has 67 tests in continuous integration, and installs with \texttt{pip install -e .}; the Rust core is optional.
+
+\section*{Acknowledgment}
+The software, experiments and this manuscript were produced with substantial assistance from an AI coding agent (Claude Code, Anthropic), directed and reviewed by the author. All numbers were computed from the committed result files. GPU time was rented on a commercial cloud.
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

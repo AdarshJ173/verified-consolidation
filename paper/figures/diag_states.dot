@@ -1,0 +1,26 @@
+// How the audit assigns one of five states to a fact (vcon/probes.py KeyProbe.state).
+digraph states {
+  graph [fontname="IBM Plex Sans", fontsize=9, rankdir=TB, nodesep=0.22, ranksep=0.28, pad=0.06, bgcolor="transparent"];
+  node  [fontname="IBM Plex Sans", fontsize=10.5, penwidth=0.8, color="#6b7383"];
+  edge  [fontname="IBM Plex Sans", fontsize=9, color="#6b7383", fontcolor="#5b6372", arrowsize=0.55, penwidth=0.8];
+
+  q1 [label="answers every held-out\nwording exactly?", shape=box, style="rounded"];
+  q2 [label=<margin m(k) &gt; τ ?>, shape=box, style="rounded"];
+  q3 [label=<truth still outscores<br/>every competitor? (m &gt; 0)>, shape=box, style="rounded"];
+  q4 [label="answer is a value the\nledger overwrote?", shape=box, style="rounded"];
+
+  held    [label=<<b>held</b>>,    shape=box, style="filled", fillcolor="#d9f3ea", color="#008a17"];
+  fragile [label=<<b>fragile</b>>, shape=box, style="filled", fillcolor="#fdf1d4", color="#f2a600"];
+  latent  [label=<<b>latent</b>>,  shape=box, style="filled", fillcolor="#e4ecfb", color="#257de0"];
+  stale   [label=<<b>stale</b>>,   shape=box, style="filled", fillcolor="#fde6d9", color="#f47230"];
+  lost    [label=<<b>lost</b>>,    shape=box, style="filled", fillcolor="#eceaf3", color="#6a4ce2"];
+
+  q1 -> q2 [label=" yes"];
+  q1 -> q3 [label=" no"];
+  q2 -> held [label=" yes"];
+  q2 -> fragile [label=" no"];
+  q3 -> latent [label=" yes"];
+  q3 -> q4 [label=" no"];
+  q4 -> stale [label=" yes"];
+  q4 -> lost [label=" no"];
+}

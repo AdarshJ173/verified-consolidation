@@ -1,0 +1,10 @@
+# LaTeX build files and the generated site (published on the gh-pages branch)
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+site/

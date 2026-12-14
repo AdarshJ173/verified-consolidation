@@ -1,0 +1,10 @@
+method,fwd_equiv_per_update,auc_mean,auc_min,auc_max
+ledger,192.0,84.87,83.53,85.75
+ledger_s9,432.0,96.46,96.18,96.81
+ledger_s10,480.0,97.16,96.9,97.59
+verified_pk8,234.0,85.4,83.79,86.52
+verified_pe4,253.4,86.05,84.59,87.24
+verified_pk12,254.9,86.22,84.32,87.38
+verified,438.2,87.62,86.15,89.06
+ledger_sm2,223.4,88.57,87.49,89.82
+ledger_loss,238.6,87.92,86.57,88.65

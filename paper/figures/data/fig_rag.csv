@@ -1,0 +1,10 @@
+reader,one_hop,two_hop,synthesis,prompt_tokens
+weights: ledger replay,95.0,9.7,0.0,28
+"weights: ledger, 9 steps",96.7,3.2,0.0,28
+weights: verified,95.8,6.5,0.0,28
+weights: loss-scheduled,91.7,3.2,9.1,28
+weights + composed facts written,92.5,80.6,0.0,28
+base + entity retrieval,95.8,0.0,0.0,53
+base + iterative retrieval,95.8,96.8,0.0,58
+base + BM25 top-8,95.8,6.5,90.9,140
+base + whole ledger in prompt,82.5,22.6,63.6,"2,337"

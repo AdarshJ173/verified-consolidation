@@ -293,7 +293,8 @@ targets**. The ledger is the active ingredient, not the check.
 Verification matters wherever the target would otherwise come from the
 model: self-rehearsal, self-distillation, synthetic replay. There, (6)
 predicts collapse, and the benchmark confirms it: unchecked self-rehearsal
-ends *below* naive fine-tuning. With a ledger available, measuring the model
+ends barely above naive fine-tuning (10.1% vs 8.3% retention at 1,000 updates)
+and far below ledger replay (77.7%). With a ledger available, measuring the model
 is useful for three things only: **scheduling** (which keys to spend slots
 on), **audit** (what is held, fragile, stale, lost) and **gating** (whether to
 ship). That is how `vcon` is now organised.
