@@ -5,9 +5,9 @@ and check exactly what it still knows.**
 
 Models are frozen after training. Each new fact you fine-tune in damages
 facts already there. The model gives no warning: it keeps answering
-confidently, sometimes with a value that *used to be* true. The best
-published retention after only 20 sequential fact edits is 46%
-([arXiv:2607.11020](https://arxiv.org/abs/2607.11020)).
+confidently, sometimes with a value that *used to be* true. In our own runs,
+plain fine-tuning keeps 8% of 1,000 sequentially written facts, and 6 updates
+to Qwen3-0.6B were enough to visibly disturb facts it already knew.
 
 `vcon` has four parts:
 
@@ -18,13 +18,24 @@ published retention after only 20 sequential fact edits is 46%
 | **Consolidator** | Writes new facts with a fixed training budget. It spends part of each update rehearsing old facts, using targets checked against the ledger. Seven methods share one interface, so comparisons are fair. |
 | **Benchmark** | The *Consolidation Speedrun*: an invented world that no model has seen, plus a stream of 1,000 changes. It runs on a laptop CPU and gives one headline number (Retention@1000) at equal compute. |
 
-## Results (TinyGPT, 1.8M params, CPU, 1,000 sequential updates, equal budget)
+## Headline: at equal total compute, plain ledger replay wins
+
+> **Kill test ([RESULTS §0](RESULTS.md)).** Give uniform replay of current ledger
+> truth the compute that margin-scheduled `verified` spends on probing (9 training
+> steps instead of 4 per update, 432 vs ~438 forward-equivalents) and it reaches
+> **96.5 retention AUC vs 87.6**, ahead on every test seed. Loss- and SM-2-scheduled
+> ledger replay match `verified` at half its cost. The margin machinery is kept as a
+> *measurement* (`vcon audit`), not as a training scheduler.
+
+## Results at equal *training* budget (TinyGPT, 1.8M params, CPU, 1,000 sequential updates)
+
+This was the original comparison. It holds training examples fixed but not total compute, so read it together with the kill test above.
 
 Mean ± std over 3 test streams. AUC is mean retention across the run. Stale means answering a value the ledger has since overwritten.
 
 | method | Retention@1000 | Retention AUC | stale answers | extra forward passes / update |
 |---|---|---|---|---|
-| **verified** (ours) | **81.1 ± 2.8** | **87.6 ± 1.5** | **0.1%** | 278 |
+| verified (margin-scheduled) | 81.1 ± 2.8 | 87.6 ± 1.5 | 0.1% | 278 |
 | ledger replay (current truth, uniform) | 77.7 ± 1.6 | 84.9 ± 1.2 | 0.7% | 0 |
 | buffer replay | 66.0 ± 1.3 | 74.6 ± 2.7 | 8.2% | 0 |
 | spaced repetition (SM-2) | 53.9 ± 3.3 | 67.3 ± 2.6 | 7.1% | 32 |
@@ -36,9 +47,9 @@ What the numbers say:
 
 1. **The ledger is most of the win.** Replaying the *current* truth instead of a raw
    buffer adds about 10 AUC points (range across seeds: 8.5 to 11.9). Stale answers fall from 8% to under 1%.
-2. **Margin-based scheduling adds a small, consistent gain:** +2.7 AUC over ledger
-   replay, positive on every seed (range 2.3 to 3.3). It costs extra inference for
-   probing; training compute is equal.
+2. **Margin-based scheduling adds +2.7 AUC over ledger replay at equal training
+   budget, but not at equal total compute**: the same compute spent on extra
+   training steps adds about +11 (kill test above).
 3. **Training on your own unchecked answers barely beats no rehearsal at all**
    (10.1% vs 8.3% retention): with no outside truth, errors are rehearsed too
    ([THEORY §5](docs/THEORY.md)).
