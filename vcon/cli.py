@@ -61,6 +61,11 @@ def cmd_bench(a):
     stream = make_stream(world, StreamConfig(n_events=a.events, seed=a.stream_seed))
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
                     optimizer=a.optimizer, anchor=a.anchor)
+    from .consolidate import Distill, EWC
+    if a.ewc_lambda is not None:
+        EWC.lam = a.ewc_lambda
+    if a.distill_weight is not None:
+        Distill.weight = a.distill_weight
     vcfg = None
     if a.method == "verified":
         vcfg = VerifiedConfig(verify=not a.no_verify, contrast=a.contrast and not a.no_contrast,
@@ -199,7 +204,8 @@ def main(argv=None):
 
     pb = sub.add_parser("bench", help="run one method on the Consolidation Speedrun")
     pb.add_argument("--method", default="verified",
-                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "verified"])
+                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "ledger_loss",
+                             "ledger_sm2", "verified", "ewc", "distill"])
     pb.add_argument("--events", type=int, default=1000)
     pb.add_argument("--world-seed", type=int, default=0)
     pb.add_argument("--stream-seed", type=int, default=0)
@@ -216,6 +222,8 @@ def main(argv=None):
     pb.add_argument("--floor", type=float, default=0.05)
     pb.add_argument("--sketch-dim", type=int, default=0)
     pb.add_argument("--anchor", type=int, default=0, help="slots per step replaying pretrained facts")
+    pb.add_argument("--ewc-lambda", type=float, default=None)
+    pb.add_argument("--distill-weight", type=float, default=None)
     pb.add_argument("--probe-keys", type=int, default=48)
     pb.add_argument("--forms", default="varied", choices=["varied", "qa"])
     pb.add_argument("--no-verify", action="store_true")
@@ -260,7 +268,8 @@ def main(argv=None):
     model_args(pc)
     pc.add_argument("--since", type=int, required=True, help="events with t > since are new writes")
     pc.add_argument("--method", default="verified",
-                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "verified"])
+                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "ledger_loss",
+                             "ledger_sm2", "verified", "ewc", "distill"])
     pc.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")
     pc.add_argument("--lora-r", type=int, default=16, help="LoRA rank for hf models (0 = full)")
     pc.add_argument("--steps", type=int, default=4)

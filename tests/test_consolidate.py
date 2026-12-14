@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from vcon.backends.tiny import TinyBackend, TinyConfig, WordTokenizer
-from vcon.consolidate import METHODS, Budget, Verified
+from vcon.consolidate import METHODS, Budget, Verified, VerifiedConfig
 from vcon.ledger import normalize
 from vcon.world import StreamConfig, WorldConfig, make_stream, make_world
 
@@ -60,10 +60,21 @@ def test_never_trains_stale_values(name):
 
 
 def test_verified_corrects_wrong_answers():
+    # with the contrast term on, generations are needed to decide which stale pairs to push down
     w, s, be = setup(30)
-    con = Verified(be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0)
+    con = Verified(be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0,
+                   config=VerifiedConfig(contrast=True))
     for ev in s:
         con.update(ev)
     # an untrained tiny model is mostly wrong: verification must have failed and corrected
     assert con.stats["verified_fail"] > 0
     assert con.cost.generations > 0 and con.cost.probe_pairs > 0
+
+
+def test_verified_skips_dead_generations():
+    # without contrast the check cannot change a target (THEORY 7.1): no generation is spent
+    w, s, be = setup(20)
+    con = Verified(be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0)
+    for ev in s:
+        con.update(ev)
+    assert con.cost.generations == 0
