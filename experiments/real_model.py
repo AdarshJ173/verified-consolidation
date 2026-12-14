@@ -171,11 +171,22 @@ def natural(t: str) -> str:
     return t[0].upper() + t[1:]
 
 
+# derived 2-hop fact, written only with --derive-2hop; its eval wordings differ from the
+# question Experiment 3 asks ("In what city does the friend of X live?")
+FRIEND_CITY = RelationTemplates(eval=["Which city is the friend of {s} based in?",
+                                      "Name the home city of the friend of {s}."],
+                                train=["Where does the friend of {s} live?"],
+                                statements=["The friend of {s} lives in {v}.",
+                                            "{s}'s friend has a house in {v}."])
+
+
 def world_relations():
-    return {r.name: RelationTemplates(eval=[natural(x) for x in r.eval_q],
+    rels = {r.name: RelationTemplates(eval=[natural(x) for x in r.eval_q],
                                       train=[natural(x) for x in r.train_q],
                                       statements=[natural(x) for x in r.statements])
             for r in RELATIONS}
+    rels["friend_city"] = FRIEND_CITY
+    return rels
 
 
 def schema_for(ledger, fmt: str, cloze: bool = False) -> TemplateSchema:
@@ -252,20 +263,22 @@ def _evaluate(be, ledger, schemas, stream_keys, loc, overwritten, shift_values=(
     return out
 
 
-def two_hop_support(stream, world):
+def two_hop_support(stream, world, derive=False):
     """Before each friend_of write, write where that friend lives (if not yet written).
 
     The friend is a base-world person the pretrained model has never seen, so
     a 2-hop question is answerable only if both hops are in the ledger."""
     out, written = [], set()
     for e in stream:
-        if e.relation == "friend_of":
-            fk = (e.value, "lives_in")
-            if fk not in written and fk in world.base_facts:
-                out.append(Event(0, e.value, "lives_in", world.base_facts[fk], "two-hop-support"))
-                written.add(fk)
+        fk = (e.value, "lives_in")
+        if e.relation == "friend_of" and fk not in written and fk in world.base_facts:
+            out.append(Event(0, e.value, "lives_in", world.base_facts[fk], "two-hop-support"))
+            written.add(fk)
         out.append(e)
         written.add(e.key)
+        if derive and e.relation == "friend_of" and fk in world.base_facts:
+            # the composed fact, written explicitly: does the model need it to answer 2-hop?
+            out.append(Event(0, e.subject, "friend_city", world.base_facts[fk], "derived"))
     return [Event(t, e.subject, e.relation, e.value, e.source) for t, e in enumerate(out, 1)]
 
 
@@ -275,7 +288,7 @@ def rag_queries(ledger, stream_keys, schema, rng, n_max=120):
     keys = list(stream_keys)
     rng.shuffle(keys)
     q1 = [Query(schema.relations[k[1]].eval[0].format(s=k[0]), ledger.truth(k), "1hop", (k,))
-          for k in keys[:n_max]]
+          for k in [k for k in keys if k[1] != "friend_city"][:n_max]]
     q2, by = [], {}
     for k in keys:
         if k[1] == "friend_of":
@@ -347,6 +360,8 @@ def main():
     ap.add_argument("--probe-every", type=int, default=1)
     ap.add_argument("--two-hop", action="store_true", help="also write each friend's city (Exp 3)")
     ap.add_argument("--rag-eval", action="store_true", help="final weights-vs-RAG table (Exp 3)")
+    ap.add_argument("--derive-2hop", action="store_true",
+                    help="also write 'the friend of X lives in C' as its own fact (needs --two-hop)")
     ap.add_argument("--eval-every", type=int, default=50)
     ap.add_argument("--dtype", default="auto")
     ap.add_argument("--threads", type=int, default=4)
@@ -374,7 +389,7 @@ def main():
     stream = make_stream(world, StreamConfig(n_events=a.events, seed=a.stream_seed, p_overwrite_base=0.0))
     stream = [e for e in stream if e.key not in world.base_facts]
     if a.two_hop:
-        stream = two_hop_support(stream, world)
+        stream = two_hop_support(stream, world, derive=a.derive_2hop)
 
     # pretrained knowledge: every domain goes in the ledger (truth lookups, distractor pools)
     ledger = Ledger()

@@ -25,3 +25,8 @@ e2-ledger_loss    --model Qwen/Qwen3-1.7B --method ledger_loss --events 200 --tw
 e2-replay         --model Qwen/Qwen3-1.7B --method replay      --events 200 --two-hop --rag-eval --lr 3e-4
 e2-naive          --model Qwen/Qwen3-1.7B --method naive       --events 200 --two-hop --rag-eval --lr 3e-4
 e2-ledger-lr1e-4  --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 1e-4
+# Experiment 3b: does 2-hop in weights need the composed fact written explicitly? (+37 derived writes)
+e3-derived        --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --derive-2hop --rag-eval --lr 3e-4
+# Experiment 1 confirmation on Qwen3-1.7B: the two best guardrails from 0.6B, same stream as Exp 2
+e1x-capA2         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --anchor 2 --anchor-kind capitals
+e1x-kl0.5         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --kl-weight 0.5 --anchor-kind general
