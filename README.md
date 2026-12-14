@@ -40,7 +40,8 @@ asked about directly and often, and keep the ledger as the source of truth eithe
 ## Findings
 
 All numbers are from [`RESULTS.md`](RESULTS.md), including the ones that went
-against our original idea. Real-model runs are a single seed: treat them as preliminary.
+against our original idea. **TinyGPT results use 3 test seeds. Every Qwen3 (real-model)
+result is a single seed: treat it as preliminary.**
 
 **1. A simple method wins at equal compute.** We built `verified`, which spends
 compute probing the model and rehearses the facts closest to flipping. Plain
@@ -60,7 +61,7 @@ One caveat on the 1.7B model: the extra steps took chemical symbols and antonyms
 model knew from 100% to 0%, while `verified` kept more of them. That is the one
 result in margins' favour, and it needs more seeds.
 
-**2. On a real model, most "forgetting" of known facts is a shifted answer prior, not erasure.**
+**2. On a real model, most "forgetting" of known facts is a shifted answer prior, not erasure** (Qwen3-0.6B and 1.7B, single seed each).
 After 100 updates of invented facts with ledger replay, Qwen3-0.6B answers 0% of held-out
 world capitals, yet still ranks the true capital first in a cloze sentence 80–97% of the
 time. The stream taught it that "a city question gets an invented name". The audit calls
@@ -68,7 +69,7 @@ these facts `latent`. Replaying a few *known facts of the same answer type* rest
 (0% → 77% on 0.6B, 92% on 1.7B). KL-to-base, L2 to base and general-text replay do not.
 A lower learning rate (1e-4) protects most known facts, at some cost in learning new ones.
 
-**3. Weights and retrieval are good at different things.** Qwen3-1.7B, same facts:
+**3. Weights and retrieval are good at different things.** Qwen3-1.7B, single seed, same facts:
 the fine-tuned weights, or the base model reading facts retrieved from the ledger.
 
 | reader | 1-hop | 2-hop | synthesis | prompt tokens |
@@ -184,11 +185,14 @@ accounting in forward-pass equivalents, so methods compare at equal cost.
 * [`docs/THEORY.md`](docs/THEORY.md): the margin model and what it does and does not predict
 * [`docs/DESIGN.md`](docs/DESIGN.md): architecture and invariants
 * [`docs/PRIOR_WORK.md`](docs/PRIOR_WORK.md): knowledge editing, replay, retrieval, and what here is and is not new
+* [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a method or a result (equal-compute rule)
+* [`CITATION.cff`](CITATION.cff): how to cite
 
 ## Status
 
 * Tested on CPU and in CI (`pytest`, `cargo test`). Real-model results use Qwen3-0.6B and
   1.7B with LoRA on one RTX 4090, one seed each.
-* Open: multi-seed confirmation of the real-model findings, and models above 2B.
+* Not done in v0.1.0: multi-seed confirmation of the real-model findings, models above 2B,
+  and comparisons with knowledge editors (AlphaEdit, WISE).
 
 License: Apache-2.0.

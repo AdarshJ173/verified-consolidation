@@ -5,11 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vcon"
 version = "0.1.0"
-description = "Verified consolidation: teach language models new facts without forgetting old ones, and prove it."
+description = "Per-fact knowledge audits for language models against a hash-chained ledger of truth, plus compute-accounted baselines for writing facts into weights."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
+
+[project.urls]
+Repository = "https://github.com/AdarshJ173/verified-consolidation"
+Results = "https://github.com/AdarshJ173/verified-consolidation/blob/main/RESULTS.md"
 
 [project.optional-dependencies]
 torch = ["torch>=2.1"]

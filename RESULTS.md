@@ -69,7 +69,7 @@ overwrites (stale answers rise from 0.7% to 3.0%): the base model's distribution
 also pulls toward *old* values. Whether this holds on a real model is
 Experiment 1.
 
-## 0b. Real model, Experiment 1: what "forgetting" is on Qwen3-0.6B
+## 0b. Real model, Experiment 1: what "forgetting" is on Qwen3-0.6B (single seed)
 
 Qwen3-0.6B + LoRA r16, 100 sequential updates of invented-world facts (people,
 cities, jobs, pets), 4 Adam steps × 16 examples per update, one stream seed:
@@ -129,7 +129,7 @@ Practical rule from this run: when writing facts of an answer type the model
 already knows (places, people, dates), replay a small pool of *known* facts of
 the same type; use KL-to-base for everything else.
 
-## 0c. Real model, Experiment 2: the kill test on Qwen3-1.7B
+## 0c. Real model, Experiment 2: the kill test on Qwen3-1.7B (single seed)
 
 Same protocol as §0b on Qwen3-1.7B: 200 events with two-hop structure
 (237 updates), lr 3e-4, one stream seed, so this is **preliminary**. "Wall s / upd" is
@@ -175,9 +175,9 @@ What it shows:
    That looks like a shared collapse state rather than five independent measurements.
    Per-fact cloze results are not saved yet, so this is not confirmed; treat 39 as a floor.
 
-## 0d. Real model, Experiment 3: weights versus retrieval
+## 0d. Real model, Experiment 3: weights versus retrieval (single seed)
 
-Same 1.7B runs. After training, the same facts are queried three ways:
+Same 1.7B runs (**single seed**). After training, the same facts are queried three ways:
 **1-hop** (a fact that was written), **2-hop** ("In what city does the friend of X
 live?", where "X's friend is Y" and "Y lives in C" were written as separate facts),
 and **synthesis** (a question whose answer needs several facts combined, for
@@ -329,7 +329,7 @@ Without anchors, after 6 updates the model answers "capital of China?" with
 "Shanrou" and "capital of Nepal?" with "Kavai": invented-sounding names like the
 ones it was trained on. With anchors it answers Beijing and Buenos Aires again.
 
-Tiny sample. The full GPU track (`experiments/real_model.py`, 200 updates, 3 seeds, 0.6B and 1.7B) is pending.
+Tiny sample. Superseded by the GPU runs in §0b–§0d (100–237 updates, 0.6B and 1.7B, single seed each).
 
 ## 6. Honest caveats
 
