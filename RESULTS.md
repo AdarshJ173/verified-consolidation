@@ -69,6 +69,66 @@ overwrites (stale answers rise from 0.7% to 3.0%): the base model's distribution
 also pulls toward *old* values. Whether this holds on a real model is
 Experiment 1.
 
+## 0b. Real model, Experiment 1: what "forgetting" is on Qwen3-0.6B
+
+Qwen3-0.6B + LoRA r16, 100 sequential updates of invented-world facts (people,
+cities, jobs, pets), 4 Adam steps × 16 examples per update, one stream seed:
+**preliminary**. Locality is measured on facts the base model answered
+correctly before training: 30 held-out capitals (the other 29 known ones are
+the "capital anchor" pool), 27 chemical symbols and 22 antonyms. Every locality
+fact is read three ways: greedy exact match in the one-shot QA format, rank of
+the truth among real distractors in a **cloze** sentence ("The capital of Japan
+is"), and two margins in the QA format: **within** = log p(truth) − max over
+other real capitals, **shift** = log p(truth) − max over invented stream city
+names. Before training: capitals 100% EM, cloze rank 100%, within +9.3,
+shift +26.2; symbols 100%; antonyms 95%. (Zero-shot QA is 2% even before
+training, because the base model does not answer a bare "Q: … A:" tersely, so
+it is not used as a readout.) Reproduce: `experiments/gpu_queue.txt`, ids `e1*`.
+
+| arm (lr 3e-4 unless noted) | fwd-eq / upd | stream retention | capitals QA EM | capitals cloze rank | within margin | shift margin | symbols QA EM | antonyms QA EM |
+|---|---|---|---|---|---|---|---|---|
+| naive, lr 1e-4 | 192 | 14.0 | 0 | 36.7 | −1.4 | −8.9 | 87.0 | 31.8 |
+| naive | 192 | 17.3 | 0 | 50.0 | −2.8 | −8.2 | 46.3 | 63.6 |
+| ledger, lr 3e-5 | 192 | 18.7 | 3.3 | 96.7 | +4.4 | −0.6 | 85.2 | 56.8 |
+| ledger, lr 1e-4 | 192 | 84.7 | 5.0 | 83.3 | +3.5 | −2.9 | 81.5 | 90.9 |
+| ledger | 192 | 95.3 | 0 | 80.0 | +1.6 | −5.6 | 25.9 | 61.4 |
+| + **capital** anchors (2/16 slots) | 192 | 94.7 | **76.7** | **93.3** | **+7.4** | **+7.2** | **94.4** | 88.6 |
+| + author anchors (never evaluated) | 192 | 90.7 | 0 | 80.0 | +2.1 | −4.1 | 79.6 | 88.6 |
+| + general-text anchors | 192 | 96.7 | 0 | 90.0 | +2.1 | −4.8 | 27.8 | 54.5 |
+| + KL-to-base 0.1 (general text) | 320 | 90.7 | 0 | 86.7 | +1.6 | −5.1 | 63.0 | 84.1 |
+| + KL-to-base 0.5 | 320 | **97.3** | 0 | 93.3 | +1.8 | −4.3 | 85.2 | 77.3 |
+| + KL-to-base 2 | 320 | 94.0 | 0 | 83.3 | +1.5 | −5.3 | 64.8 | 86.4 |
+| + L2 to base (AdamW decay 1) | 192 | 90.7 | 3.3 | 76.7 | +1.9 | −5.9 | 50.0 | 90.9 |
+| + L2 to base (decay 10) | 192 | 77.3 | 6.7 | 96.7 | +4.2 | −2.6 | 77.8 | 88.6 |
+| persistent Adam (no reset) | 192 | 76.7 | 0 | 60.0 | +0.7 | −8.8 | 20.4 | 72.7 |
+
+What it shows:
+
+1. **The 100% → ~0% collapse of capitals is mostly not erasure.** With ledger
+   replay the truth still wins the cloze sentence (80–97%) and still beats every
+   other real capital in the QA format (within margin stays positive). What
+   flips is the shift margin: in QA format the model now prefers *invented
+   stream city names* ("Japan → Neizaka"). The stream taught "a question whose
+   answer is a city → an invented name", and that output prior overrides real
+   capitals. It happens even at lr 3e-5, where the stream itself is barely
+   learned. In the audit's terms these facts went from *held* to *latent*:
+   recognised, not recalled. Naive fine-tuning is different: there the within
+   margin turns negative and cloze rank falls to 37–50%, so that is real damage.
+2. **Only anchors of the same answer type undo it.** Replaying other known
+   capitals restores held-out capitals to 77% and the shift margin to +7.2.
+   Out-of-type guardrails (author anchors, KL on general text, L2) protect
+   chemical symbols and antonyms but leave capitals at 0%. General-text anchors
+   protect nothing measurable.
+3. **KL-to-base at 0.5 gives the best stream retention (97%)** and keeps
+   out-of-domain facts at 77–85%, for 1.7× the compute. It does not fix the
+   same-type prior shift.
+4. Persistent Adam moments across updates are worse on every axis than
+   resetting per update.
+
+Practical rule from this run: when writing facts of an answer type the model
+already knows (places, people, dates), replay a small pool of *known* facts of
+the same type; use KL-to-base for everything else.
+
 ## 1. Final grid (test streams 0, 1, 2)
 
 Tracks:
