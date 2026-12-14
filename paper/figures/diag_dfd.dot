@@ -1,0 +1,47 @@
+// Level-1 data-flow diagram (Gane-Sarson style): processes = rounded boxes,
+// external entities = boxes, data stores = open-ended boxes.
+digraph dfd {
+  graph [fontname="IBM Plex Sans", fontsize=9, rankdir=TB, nodesep=0.35, ranksep=0.42, pad=0.08, bgcolor="transparent"];
+  node  [fontname="IBM Plex Sans", fontsize=10.5, penwidth=0.8, color="#6b7383"];
+  edge  [fontname="IBM Plex Sans", fontsize=7, color="#6b7383", fontcolor="#5b6372", arrowsize=0.55, penwidth=0.8];
+
+  // external entities
+  sor   [label="System of record\n(DB, docs, tickets)", shape=box, style=filled, fillcolor="#f1f2f5"];
+  eng   [label="Engineer / CI", shape=box, style=filled, fillcolor="#f1f2f5"];
+  base  [label="Base model\ncheckpoint", shape=box, style=filled, fillcolor="#f1f2f5"];
+  user  [label="End user\n(queries)", shape=box, style=filled, fillcolor="#f1f2f5"];
+
+  // processes
+  p1 [label=<<font point-size="8.5" color="#5b6372">1.0</font><br/>Append fact>, shape=box, style="rounded,filled", fillcolor="#eef4fc", color="#257de0"];
+  p2 [label=<<font point-size="8.5" color="#5b6372">2.0</font><br/>Probe model>, shape=box, style="rounded,filled", fillcolor="#fff3ec", color="#f47230"];
+  p3 [label=<<font point-size="8.5" color="#5b6372">3.0</font><br/>Classify states>, shape=box, style="rounded,filled", fillcolor="#fff3ec", color="#f47230"];
+  p4 [label=<<font point-size="8.5" color="#5b6372">4.0</font><br/>Diff and gate>, shape=box, style="rounded,filled", fillcolor="#fff3ec", color="#f47230"];
+  p5 [label=<<font point-size="8.5" color="#5b6372">5.0</font><br/>Consolidate>, shape=box, style="rounded,filled", fillcolor="#eafaf5", color="#00b894"];
+  p6 [label=<<font point-size="8.5" color="#5b6372">6.0</font><br/>Answer query>, shape=box, style="rounded,filled", fillcolor="#eafaf5", color="#00b894"];
+
+  // data stores
+  d1 [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3" sides="TB" color="#6b7383"><tr><td sides="R"><font point-size="8.5">D1</font></td><td sides="">Ledger (hash chain)</td></tr></table>>, shape=plain];
+  d2 [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3" sides="TB" color="#6b7383"><tr><td sides="R"><font point-size="8.5">D2</font></td><td sides="">Templates</td></tr></table>>, shape=plain];
+  d3 [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3" sides="TB" color="#6b7383"><tr><td sides="R"><font point-size="8.5">D3</font></td><td sides="">Audit reports</td></tr></table>>, shape=plain];
+  d4 [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="3" sides="TB" color="#6b7383"><tr><td sides="R"><font point-size="8.5">D4</font></td><td sides="">Adapter weights</td></tr></table>>, shape=plain];
+
+  sor -> p1 [label="fact event (t, k, v)"];
+  p1 -> d1  [label="hash-linked record"];
+  d1 -> p2  [label="T(k), S(k)"];
+  d2 -> p2  [label="eval wordings"];
+  base -> p2 [label="weights"];
+  d4 -> p2  [label="adapter"];
+  p2 -> p3  [label="margins, answers"];
+  p3 -> d3  [label="per-fact states"];
+  d3 -> p4  [label="before / after"];
+  eng -> p4 [label="thresholds"];
+  p4 -> eng [label="pass / fail + reasons"];
+  d1 -> p5  [label="truth to replay"];
+  d2 -> p5  [label="train wordings"];
+  p5 -> d4  [label="new adapter"];
+  p4 -> p5  [label="ship / roll back", style=dashed];
+  user -> p6 [label="question"];
+  d1 -> p6  [label="retrieved facts"];
+  d4 -> p6  [label="weights"];
+  p6 -> user [label="answer"];
+}

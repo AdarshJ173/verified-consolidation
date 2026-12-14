@@ -1,5 +1,7 @@
 # verified-consolidation (`vcon`)
 
+**Paper:** [*Auditing What a Language Model Knows Against a Ledger of Truth*](https://adarshj173.github.io/verified-consolidation/) · [PDF](paper/paper.pdf) · sources in [`paper/`](paper/)
+
 **Check, fact by fact, what a language model still knows after you fine-tune it,
 and fail the release when something it knew has quietly broken.**
 

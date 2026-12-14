@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}} — {{AUTHOR}}</title>
+<meta name="description" content="{{DESC}}">
+<meta name="author" content="{{AUTHOR}}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11141a" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="{{SITE}}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{TITLE}}">
+<meta property="og:description" content="{{DESC}}">
+<meta property="og:url" content="{{SITE}}">
+<meta name="twitter:card" content="summary">
+<meta name="citation_title" content="{{TITLE}}: {{SUBTITLE}}">
+<meta name="citation_author" content="{{AUTHOR}}">
+<meta name="citation_publication_date" content="2026/12/14">
+<meta name="citation_pdf_url" content="{{SITE}}paper.pdf">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/IBMPlexSerif-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/IBMPlexSerif-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+  })();
+</script>
+<script type="application/ld+json">{{JSONLD}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the paper</a>
+<div class="progress" aria-hidden="true"><span></span></div>
+
+<header class="topbar">
+  <a class="brand" href="#top" aria-label="Back to top">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="6" width="9" height="20" rx="2"/><rect x="20" y="6" width="9" height="20" rx="2"/><path d="M12 16h8"/></svg>
+    <span>vcon</span><span class="dim">/ paper</span>
+  </a>
+  <nav class="top-links" aria-label="Page">
+    <a href="#abstract">Abstract</a>
+    <a href="#findings">Findings</a>
+    <a href="#cite">Cite</a>
+    <a href="{{REPO}}" rel="noopener">Code</a>
+    <a class="pdf-link" href="paper.pdf" download>PDF <span aria-hidden="true">↓</span></a>
+    <button class="theme" type="button" aria-label="Switch between light and dark theme" title="Theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></svg>
+    </button>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="hero-inner">
+      <p class="eyebrow"><span>Research paper</span><span>v0.1.0</span><span>December 2026</span><span>IEEE conference format</span></p>
+      <h1>{{TITLE}}</h1>
+      <p class="subtitle">{{SUBTITLE}}</p>
+      <p class="byline"><a href="https://github.com/AdarshJ173" rel="noopener">{{AUTHOR}}</a><span>Independent researcher</span></p>
+      <div class="actions">
+        <a class="btn primary" href="paper.pdf" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+          Download PDF <small>10 pages · IEEEtran</small>
+        </a>
+        <a class="btn" href="{{REPO}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 8-4 4 4 4m7-8 4 4-4 4m-2-10-3 12"/></svg>
+          Code, data &amp; results
+        </a>
+        <a class="btn ghost" href="#cite">Cite</a>
+      </div>
+      <figure class="ledger-strip" aria-label="The sections of this page form a SHA-256 hash chain">
+        <ol>{{CHAIN}}</ol>
+        <figcaption>Every section of this page is hashed into a chain, like the ledger in the paper. Head <code>{{HEAD_SHORT}}</code>.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="findings" id="findings" aria-labelledby="findings-h">
+    <h2 id="findings-h" class="visually-hidden">Key findings</h2>
+    <ol class="tiles">
+      <li>
+        <p class="kicker">A ledger beats a buffer</p>
+        <p class="big">+10.2<small>AUC pts</small></p>
+        <p>Replaying current truth instead of stored examples. Stale answers fall from 8.2% to 0.7%.</p>
+        <p class="src">TinyGPT · 3 test seeds · <a href="#sec:results">§VII-A</a></p>
+      </li>
+      <li>
+        <p class="kicker">Our own method lost</p>
+        <p class="big">−8.8<small>AUC pts</small></p>
+        <p>Margin-scheduled verified rehearsal against plain ledger replay given the same total compute.</p>
+        <p class="src">TinyGPT · 3 test seeds · <a href="#sec:res-kill">§VII-B</a></p>
+      </li>
+      <li>
+        <p class="kicker">Forgetting is mostly latent</p>
+        <p class="big">0→77<small>% recall</small></p>
+        <p>Known capitals collapse to 0%, yet the truth still wins a cloze for 77–97%. Same-type anchors bring recall back.</p>
+        <p class="src">Qwen3-0.6B · single seed · <a href="#sec:res-latent">§VII-E</a></p>
+      </li>
+      <li>
+        <p class="kicker">Weights don’t compose</p>
+        <p class="big">3–10<small>% vs 97%</small></p>
+        <p>Two-hop questions answered from fine-tuned weights, against two-step retrieval over the same ledger.</p>
+        <p class="src">Qwen3-1.7B · single seed · <a href="#fig:rag">Fig. 9</a></p>
+      </li>
+    </ol>
+  </section>
+
+  <div class="layout">
+    <aside class="toc" aria-label="Contents">
+      <nav>
+        <p class="toc-h">Contents</p>
+        <ol>
+          <li><a href="#abstract"><span class="n"></span>Abstract</a></li>
+          {{TOC}}
+          <li><a href="#cite"><span class="n"></span>Cite</a></li>
+        </ol>
+      </nav>
+    </aside>
+
+    <article class="paper">
+      <section id="abstract" class="abstract">
+        <h2>Abstract</h2>
+        {{ABSTRACT}}
+        <ul class="keywords" aria-label="Index terms">{{KEYWORDS}}</ul>
+      </section>
+
+      {{BODY}}
+
+      <section id="cite" class="cite">
+        <h2>Cite this paper</h2>
+        <div class="bib">
+          <button class="copy" type="button" data-target="bibtex">Copy</button>
+          <pre id="bibtex"><code>{{BIBTEX}}</code></pre>
+        </div>
+        <p class="note">The software is also citable through <a href="{{REPO}}/blob/main/CITATION.cff">CITATION.cff</a>.</p>
+      </section>
+    </article>
+  </div>
+</main>
+
+<footer class="footer">
+  <div>
+    <p><strong>{{TITLE}}</strong></p>
+    <p>Text and figures built from <a href="{{REPO}}/tree/main/paper"><code>paper/</code></a> at commit <code>{{COMMIT}}</code> on {{BUILT}}. Every number comes from result files committed to the repository.</p>
+    <p>Code MIT-licensed. Fonts: IBM Plex and JetBrains Mono, SIL Open Font License 1.1, self-hosted. No trackers, no cookies.</p>
+    <p class="dim">Written and built with substantial help from an AI coding agent (Claude Code), directed and reviewed by the author.</p>
+  </div>
+  <p class="head">ledger head<br><code>{{HEAD}}</code></p>
+</footer>
+<script src="app.js" defer></script>
+</body>
+</html>

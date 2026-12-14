@@ -1,0 +1,53 @@
+// System architecture of vcon, as layers. Render: dot -Tpdf diag_architecture.dot
+digraph architecture {
+  graph [ordering=out, fontname="IBM Plex Sans", fontsize=10.5, rankdir=TB, nodesep=0.18, ranksep=0.32, pad=0.06,
+         bgcolor="transparent", newrank=true, splines=true];
+  node  [fontname="IBM Plex Sans", fontsize=10.5, shape=box, style="rounded,filled", fillcolor="#ffffff",
+         color="#9aa3b2", penwidth=0.8, margin="0.09,0.045", height=0.32];
+  edge  [fontname="IBM Plex Sans", fontsize=8.5, color="#6b7383", arrowsize=0.5, penwidth=0.8, fontcolor="#5b6372"];
+
+  subgraph cluster_in { label="interfaces"; labeljust=l; fontcolor="#5b6372"; style="rounded,dashed"; color="#c9ccd3";
+    cli  [label=<vcon CLI<br/><font point-size="8.5" color="#5b6372">audit · diff · consolidate · bench</font>>];
+    cb   [label=<HF Trainer callback<br/><font point-size="8.5" color="#5b6372">audit while fine-tuning</font>>];
+    gate [label=<CI release gate<br/><font point-size="8.5" color="#5b6372">ship only if the audit passes</font>>];
+  }
+  subgraph cluster_truth { label="truth  ·  Rust core with a Python reference"; labeljust=l; fontcolor="#1b64be"; style="rounded,filled"; fillcolor="#eef4fc"; color="#257de0";
+    ledger [label=<<b>Ledger</b><br/><font point-size="8.5" color="#5b6372">append-only, sha256 hash chain;<br/>truth T(k) and stale set S(k)</font>>, color="#257de0", penwidth=1.1];
+    schema [label=<<b>Templates</b><br/><font point-size="8.5" color="#5b6372">train wordings ≠ eval wordings;<br/>aliases; exact / prefix / regex match</font>>];
+  }
+  subgraph cluster_measure { label="measurement  ·  the product"; labeljust=l; fontcolor="#b2531f"; style="rounded,filled"; fillcolor="#fff3ec"; color="#f47230";
+    probe [label=<<b>Probe engine</b><br/><font point-size="8.5" color="#5b6372">margin m(k); generate or MCQ readout</font>>, color="#f47230", penwidth=1.1];
+    state [label=<<b>Fact states</b><br/><font point-size="8.5" color="#5b6372">held · fragile · latent · stale · lost</font>>];
+    audit [label=<<b>Audit report</b><br/><font point-size="8.5" color="#5b6372">per-fact JSON; diff before / after</font>>];
+  }
+  subgraph cluster_write { label="writing  ·  compute-accounted baselines"; labeljust=l; fontcolor="#00775f"; style="rounded,filled"; fillcolor="#eafaf5"; color="#00b894";
+    sched [label=<<b>Scheduler</b><br/><font point-size="8.5" color="#5b6372">uniform · loss · SM-2 · margin</font>>];
+    cons  [label=<<b>Consolidator</b><br/><font point-size="8.5" color="#5b6372">restate new fact; replay ledger truth;<br/>same-type anchors or KL-to-base</font>>, color="#00b894", penwidth=1.1];
+    cost  [label=<<b>Cost meter</b><br/><font point-size="8.5" color="#5b6372">forward-pass equivalents</font>>];
+  }
+  subgraph cluster_model { label="model"; labeljust=l; fontcolor="#5b6372"; style="rounded"; color="#c9ccd3";
+    be  [label=<<b>Backend</b><br/><font point-size="8.5" color="#5b6372">TinyGPT · HF transformers + LoRA</font>>];
+    rag [label=<<b>Retrieval readers</b><br/><font point-size="8.5" color="#5b6372">entity · iterative · BM25 · full</font>>];
+  }
+
+  { rank=same; cli; cb; gate; }
+  { rank=same; ledger; schema; }
+  { rank=same; probe; state; audit; }
+  { rank=same; sched; cons; cost; }
+  { rank=same; be; rag; }
+
+  cli -> ledger [label=" append"];
+  cb -> probe;
+  ledger -> probe [label=" truth, stale"];
+  schema -> probe;
+  probe -> state [weight=4]; state -> audit [weight=4];
+  probe -> audit [style=invis];
+  audit -> gate [label=" pass / fail"];
+  probe -> sched [style=invis];
+  state -> sched [label=" risk", constraint=false];
+  sched -> cons -> cost;
+  cons -> be [label=" train steps"];
+  probe -> be [dir=both, style=dashed, label=" scores"];
+  ledger -> rag [style=dashed, label=" facts in prompt"];
+  rag -> be;
+}

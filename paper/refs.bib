@@ -1,0 +1,380 @@
+% References for "Auditing What a Language Model Knows Against a Ledger of Truth".
+% Classic and peer-reviewed works are cited with their venues. The 2025-2026
+% arXiv preprints are cited by identifier, title and first author as recorded in
+% docs/THEORY.md and docs/PRIOR_WORK.md; no claim in the paper rests on a number
+% quoted from them.
+
+% ---------------------------------------------------------------- forgetting, continual learning
+@incollection{mccloskey1989,
+  author    = {McCloskey, Michael and Cohen, Neal J.},
+  title     = {Catastrophic Interference in Connectionist Networks: The Sequential Learning Problem},
+  booktitle = {Psychology of Learning and Motivation},
+  volume    = {24},
+  pages     = {109--165},
+  publisher = {Academic Press},
+  year      = {1989}
+}
+
+@article{kirkpatrick2017,
+  author  = {Kirkpatrick, James and Pascanu, Razvan and Rabinowitz, Neil and Veness, Joel and Desjardins, Guillaume and Rusu, Andrei A. and Milan, Kieran and Quan, John and Ramalho, Tiago and Grabska-Barwinska, Agnieszka and Hassabis, Demis and Clopath, Claudia and Kumaran, Dharshan and Hadsell, Raia},
+  title   = {Overcoming Catastrophic Forgetting in Neural Networks},
+  journal = {Proceedings of the National Academy of Sciences},
+  volume  = {114},
+  number  = {13},
+  pages   = {3521--3526},
+  year    = {2017}
+}
+
+@article{li2017lwf,
+  author  = {Li, Zhizhong and Hoiem, Derek},
+  title   = {Learning without Forgetting},
+  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
+  volume  = {40},
+  number  = {12},
+  pages   = {2935--2947},
+  year    = {2018}
+}
+
+@inproceedings{rolnick2019,
+  author    = {Rolnick, David and Ahuja, Arun and Schwarz, Jonathan and Lillicrap, Timothy P. and Wayne, Greg},
+  title     = {Experience Replay for Continual Learning},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2019}
+}
+
+@inproceedings{aljundi2019mir,
+  author    = {Aljundi, Rahaf and Caccia, Lucas and Belilovsky, Eugene and Caccia, Massimo and Lin, Min and Charlin, Laurent and Tuytelaars, Tinne},
+  title     = {Online Continual Learning with Maximally Interfered Retrieval},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2019}
+}
+
+@inproceedings{buzzega2020der,
+  author    = {Buzzega, Pietro and Boschini, Matteo and Porrello, Angelo and Abati, Davide and Calderara, Simone},
+  title     = {Dark Experience for General Continual Learning: A Strong, Simple Baseline},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2020}
+}
+
+@article{ibrahim2024,
+  author  = {Ibrahim, Adam and Th{\'e}rien, Benjamin and Gupta, Kshitij and Richter, Mats L. and Anthony, Quentin and Lesort, Timoth{\'e}e and Belilovsky, Eugene and Rish, Irina},
+  title   = {Simple and Scalable Strategies to Continually Pre-train Large Language Models},
+  journal = {Transactions on Machine Learning Research},
+  year    = {2024}
+}
+
+@inproceedings{jang2022ckl,
+  author    = {Jang, Joel and Ye, Seonghyeon and Yang, Sohee and Shin, Joongbo and Han, Janghoon and Kim, Gyeonghun and Choi, Stanley Jungkyu and Seo, Minjoon},
+  title     = {Towards Continual Knowledge Learning of Language Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2022}
+}
+
+@inproceedings{jang2022temporalwiki,
+  author    = {Jang, Joel and Ye, Seonghyeon and Lee, Changho and Yang, Sohee and Shin, Joongbo and Han, Janghoon and Kim, Gyeonghun and Seo, Minjoon},
+  title     = {{TemporalWiki}: A Lifelong Benchmark for Training and Evaluating Ever-Evolving Language Models},
+  booktitle = {Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  year      = {2022}
+}
+
+@misc{oneill2026,
+  author       = {O'Neill and others},
+  title        = {Can a Language Model Learn Facts Continually in Its Weights?},
+  howpublished = {arXiv preprint arXiv:2607.11020},
+  year         = {2026}
+}
+
+@misc{spurious2025,
+  title        = {Spurious Forgetting in Continual Learning of Language Models},
+  howpublished = {arXiv preprint arXiv:2501.13453},
+  year         = {2025}
+}
+
+@misc{davidson2026,
+  author       = {Davidson and Surina and Gulcehre},
+  title        = {The Future of Facts: Tracing the Factual Generation-Verification Gap},
+  howpublished = {arXiv preprint arXiv:2605.27564},
+  year         = {2026}
+}
+
+% ---------------------------------------------------------------- replay scheduling
+@mastersthesis{wozniak1990,
+  author = {Wo{\'z}niak, Piotr A.},
+  title  = {Optimization of Learning},
+  school = {University of Technology in Pozna{\'n}},
+  year   = {1990}
+}
+
+@book{ebbinghaus1885,
+  author    = {Ebbinghaus, Hermann},
+  title     = {{\"U}ber das Ged{\"a}chtnis: Untersuchungen zur experimentellen Psychologie},
+  publisher = {Duncker \& Humblot},
+  address   = {Leipzig},
+  year      = {1885}
+}
+
+@misc{atreya2026srt,
+  author       = {Atreya and others},
+  title        = {When to Review: Spaced Repetition for Continual Pre-Training},
+  howpublished = {arXiv preprint arXiv:2608.17530},
+  year         = {2026}
+}
+
+@misc{feng2026forever,
+  author       = {Feng and others},
+  title        = {{FOREVER}: Forgetting Curve-Inspired Memory Replay},
+  howpublished = {arXiv preprint arXiv:2601.03938},
+  year         = {2026}
+}
+
+@misc{hazard2025sure,
+  author       = {Hazard and others},
+  title        = {{SuRe}: Surprise-Driven Prioritised Replay},
+  howpublished = {arXiv preprint arXiv:2511.22367},
+  year         = {2025}
+}
+
+@inproceedings{toneva2019,
+  author    = {Toneva, Mariya and Sordoni, Alessandro and Tachet des Combes, Remi and Trischler, Adam and Bengio, Yoshua and Gordon, Geoffrey J.},
+  title     = {An Empirical Study of Example Forgetting during Deep Neural Network Learning},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019}
+}
+
+@inproceedings{swayamdipta2020,
+  author    = {Swayamdipta, Swabha and Schwartz, Roy and Lourie, Nicholas and Wang, Yizhong and Hajishirzi, Hannaneh and Smith, Noah A. and Choi, Yejin},
+  title     = {Dataset Cartography: Mapping and Diagnosing Datasets with Training Dynamics},
+  booktitle = {Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  year      = {2020}
+}
+
+@inproceedings{shim2021aser,
+  author    = {Shim, Dongsub and Mai, Zheda and Jeong, Jihwan and Sanner, Scott and Kim, Hyunwoo and Jang, Jongseong},
+  title     = {Online Class-Incremental Continual Learning with Adversarial {Shapley} Value},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  year      = {2021}
+}
+
+@inproceedings{mindermann2022rho,
+  author    = {Mindermann, S{\"o}ren and Brauner, Jan and Razzak, Muhammed and Sharma, Mrinank and Kirsch, Andreas and Xu, Winnie and H{\"o}ltgen, Benedikt and Gomez, Aidan N. and Morisot, Adrien and Farquhar, Sebastian and Gal, Yarin},
+  title     = {Prioritized Training on Points that are Learnable, Worth Learning, and Not Yet Learnt},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {2022}
+}
+
+% ---------------------------------------------------------------- self-generated data, collapse
+@inproceedings{huang2024ssr,
+  author    = {Huang, Jianheng and Cui, Leyang and Wang, Ante and Yang, Chengyi and Liao, Xinting and Song, Linfeng and Yao, Junfeng and Su, Jinsong},
+  title     = {Mitigating Catastrophic Forgetting in Large Language Models with Self-Synthesized Rehearsal},
+  booktitle = {Proceedings of the Annual Meeting of the Association for Computational Linguistics (ACL)},
+  year      = {2024}
+}
+
+@misc{sdft2026,
+  title        = {Self-Distillation Enables Continual Learning},
+  howpublished = {arXiv preprint arXiv:2601.19897},
+  year         = {2026}
+}
+
+@article{shumailov2024,
+  author  = {Shumailov, Ilia and Shumaylov, Zakhar and Zhao, Yiren and Papernot, Nicolas and Anderson, Ross and Gal, Yarin},
+  title   = {{AI} Models Collapse when Trained on Recursively Generated Data},
+  journal = {Nature},
+  volume  = {631},
+  pages   = {755--759},
+  year    = {2024}
+}
+
+@misc{gerstgrasser2024,
+  author       = {Gerstgrasser, Matthias and Schaeffer, Rylan and Dey, Apratim and Rafailov, Rafael and others},
+  title        = {Is Model Collapse Inevitable? {Breaking} the Curse of Recursion by Accumulating Real and Synthetic Data},
+  howpublished = {arXiv preprint arXiv:2404.01413},
+  year         = {2024}
+}
+
+@misc{escaping2025,
+  title        = {Escaping Model Collapse via Synthetic Data Verification},
+  howpublished = {arXiv preprint arXiv:2510.16657},
+  year         = {2025}
+}
+
+% ---------------------------------------------------------------- knowledge editing, memory
+@inproceedings{meng2022rome,
+  author    = {Meng, Kevin and Bau, David and Andonian, Alex and Belinkov, Yonatan},
+  title     = {Locating and Editing Factual Associations in {GPT}},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2022}
+}
+
+@inproceedings{meng2023memit,
+  author    = {Meng, Kevin and Sen Sharma, Arnab and Andonian, Alex and Belinkov, Yonatan and Bau, David},
+  title     = {Mass-Editing Memory in a Transformer},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2023}
+}
+
+@inproceedings{fang2025alphaedit,
+  author    = {Fang, Junfeng and Jiang, Houcheng and Wang, Kun and Ma, Yunshan and Wang, Xiang and He, Xiangnan and Chua, Tat-Seng},
+  title     = {{AlphaEdit}: Null-Space Constrained Knowledge Editing for Language Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2025}
+}
+
+@inproceedings{wang2024wise,
+  author    = {Wang, Peng and Li, Zexi and Zhang, Ningyu and Xu, Ziwen and Yao, Yunzhi and Jiang, Yong and Xie, Pengjun and Huang, Fei and Chen, Huajun},
+  title     = {{WISE}: Rethinking the Knowledge Memory for Lifelong Model Editing of Large Language Models},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2024}
+}
+
+@inproceedings{mitchell2022serac,
+  author    = {Mitchell, Eric and Lin, Charles and Bosselut, Antoine and Manning, Christopher D. and Finn, Chelsea},
+  title     = {Memory-Based Model Editing at Scale},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {2022}
+}
+
+@inproceedings{hartvigsen2023grace,
+  author    = {Hartvigsen, Thomas and Sankaranarayanan, Swami and Palangi, Hamid and Kim, Yoon and Ghassemi, Marzyeh},
+  title     = {Aging with {GRACE}: Lifelong Model Editing with Discrete Key-Value Adaptors},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2023}
+}
+
+@inproceedings{yu2024melo,
+  author    = {Yu, Lang and Chen, Qin and Zhou, Jie and He, Liang},
+  title     = {{MELO}: Enhancing Model Editing with Neuron-Indexed Dynamic {LoRA}},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  year      = {2024}
+}
+
+@inproceedings{zhong2023mquake,
+  author    = {Zhong, Zexuan and Wu, Zhengxuan and Manning, Christopher D. and Potts, Christopher and Chen, Danqi},
+  title     = {{MQuAKE}: Assessing Knowledge Editing in Language Models via Multi-Hop Questions},
+  booktitle = {Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  year      = {2023}
+}
+
+@misc{balesni2024twohop,
+  author       = {Balesni, Mikita and Korbak, Tomek and Evans, Owain},
+  title        = {The Two-Hop Curse: {LLMs} Trained on {A$\rightarrow$B}, {B$\rightarrow$C} Fail to Learn {A$\rightarrow$C}},
+  howpublished = {arXiv preprint arXiv:2411.16353},
+  year         = {2024}
+}
+
+@inproceedings{berglund2024reversal,
+  author    = {Berglund, Lukas and Tong, Meg and Kaufmann, Max and Balesni, Mikita and Cooper Stickland, Asa and Korbak, Tomasz and Evans, Owain},
+  title     = {The Reversal Curse: {LLMs} Trained on ``{A} is {B}'' Fail to Learn ``{B} is {A}''},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2024}
+}
+
+@inproceedings{petroni2019,
+  author    = {Petroni, Fabio and Rockt{\"a}schel, Tim and Riedel, Sebastian and Lewis, Patrick and Bakhtin, Anton and Wu, Yuxiang and Miller, Alexander},
+  title     = {Language Models as Knowledge Bases?},
+  booktitle = {Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP-IJCNLP)},
+  year      = {2019}
+}
+
+% ---------------------------------------------------------------- retrieval
+@inproceedings{lewis2020rag,
+  author    = {Lewis, Patrick and Perez, Ethan and Piktus, Aleksandra and Petroni, Fabio and Karpukhin, Vladimir and Goyal, Naman and K{\"u}ttler, Heinrich and Lewis, Mike and Yih, Wen-tau and Rockt{\"a}schel, Tim and Riedel, Sebastian and Kiela, Douwe},
+  title     = {Retrieval-Augmented Generation for Knowledge-Intensive {NLP} Tasks},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2020}
+}
+
+@article{robertson2009bm25,
+  author  = {Robertson, Stephen and Zaragoza, Hugo},
+  title   = {The Probabilistic Relevance Framework: {BM25} and Beyond},
+  journal = {Foundations and Trends in Information Retrieval},
+  volume  = {3},
+  number  = {4},
+  pages   = {333--389},
+  year    = {2009}
+}
+
+% ---------------------------------------------------------------- sketches, projections
+@inproceedings{achlioptas2001,
+  author    = {Achlioptas, Dimitris},
+  title     = {Database-Friendly Random Projections},
+  booktitle = {Proceedings of the ACM Symposium on Principles of Database Systems (PODS)},
+  pages     = {274--281},
+  year      = {2001}
+}
+
+@inproceedings{charikar2002,
+  author    = {Charikar, Moses and Chen, Kevin and Farach-Colton, Martin},
+  title     = {Finding Frequent Items in Data Streams},
+  booktitle = {International Colloquium on Automata, Languages and Programming (ICALP)},
+  pages     = {693--703},
+  year      = {2002}
+}
+
+@inproceedings{weinberger2009,
+  author    = {Weinberger, Kilian and Dasgupta, Anirban and Langford, John and Smola, Alex and Attenberg, Josh},
+  title     = {Feature Hashing for Large Scale Multitask Learning},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {2009}
+}
+
+@inproceedings{park2023trak,
+  author    = {Park, Sung Min and Georgiev, Kristian and Ilyas, Andrew and Leclerc, Guillaume and Madry, Aleksander},
+  title     = {{TRAK}: Attributing Model Behavior at Scale},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {2023}
+}
+
+@inproceedings{xia2024less,
+  author    = {Xia, Mengzhou and Malladi, Sadhika and Gururangan, Suchin and Arora, Sanjeev and Chen, Danqi},
+  title     = {{LESS}: Selecting Influential Data for Targeted Instruction Tuning},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {2024}
+}
+
+% ---------------------------------------------------------------- integrity, models, tooling
+@article{haber1991,
+  author  = {Haber, Stuart and Stornetta, W. Scott},
+  title   = {How to Time-Stamp a Digital Document},
+  journal = {Journal of Cryptology},
+  volume  = {3},
+  number  = {2},
+  pages   = {99--111},
+  year    = {1991}
+}
+
+@inproceedings{hu2022lora,
+  author    = {Hu, Edward J. and Shen, Yelong and Wallis, Phillip and Allen-Zhu, Zeyuan and Li, Yuanzhi and Wang, Shean and Wang, Lu and Chen, Weizhu},
+  title     = {{LoRA}: Low-Rank Adaptation of Large Language Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2022}
+}
+
+@misc{qwen3,
+  author       = {{Qwen Team}},
+  title        = {{Qwen3} Technical Report},
+  howpublished = {arXiv preprint arXiv:2505.09388},
+  year         = {2025}
+}
+
+@inproceedings{wolf2020transformers,
+  author    = {Wolf, Thomas and Debut, Lysandre and Sanh, Victor and Chaumond, Julien and Delangue, Clement and Moi, Anthony and Cistac, Pierric and Rault, Tim and Louf, R{\'e}mi and Funtowicz, Morgan and others},
+  title     = {Transformers: State-of-the-Art Natural Language Processing},
+  booktitle = {Proceedings of the Conference on Empirical Methods in Natural Language Processing: System Demonstrations},
+  year      = {2020}
+}
+
+@inproceedings{paszke2019pytorch,
+  author    = {Paszke, Adam and Gross, Sam and Massa, Francisco and Lerer, Adam and Bradbury, James and Chanan, Gregory and others},
+  title     = {{PyTorch}: An Imperative Style, High-Performance Deep Learning Library},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2019}
+}
+
+@misc{vcon2026,
+  author       = {AdarshJ173},
+  title        = {{verified-consolidation}: Per-Fact Knowledge Audits against a Hash-Chained Ledger},
+  howpublished = {\url{https://github.com/AdarshJ173/verified-consolidation}},
+  note         = {Software, version 0.1.0},
+  year         = {2026}
+}
