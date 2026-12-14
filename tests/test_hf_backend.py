@@ -50,3 +50,33 @@ def test_learns_and_generates_with_lora():
         be.loss(ex).backward()
         opt.step()
     assert be.generate(["Q: where does ana live ? A:"], max_new_tokens=3) == ["oslo"]
+
+
+def test_trainer_callback_logs_audit_and_can_stop():
+    from transformers import TrainerControl, TrainerState
+
+    from vcon.integrations.hf_trainer import LedgerAuditCallback
+    from vcon.ledger import Event, Ledger
+    from vcon.schema import RelationTemplates, TemplateSchema
+
+    m, tok = tiny()
+    led = Ledger()
+    led.append(Event(1, "ana", "lives_in", "paris"))
+    led.append(Event(2, "ana", "lives_in", "oslo"))
+    sc = TemplateSchema({"lives_in": RelationTemplates(eval=["where does {s} live ?"],
+                                                       train=["{s} lives in ?"],
+                                                       statements=["{s} lives in {v} ."],
+                                                       values=["rome"])}, led)
+    cb = LedgerAuditCallback(led, sc, tok, every_n_steps=2, stop_if_retention_below=0.5)
+    st, ctl = TrainerState(), TrainerControl()
+    st.global_step = 1
+    cb.on_step_end(None, st, ctl, model=m)
+    assert cb.history == []
+    st.global_step = 2
+    m.train()
+    cb.on_step_end(None, st, ctl, model=m)
+    assert m.training
+    h = cb.history[-1]
+    assert h["step"] == 2 and 0.0 <= h["vcon/retention"] <= 1.0
+    assert cb.last.facts[0].stale_values == ["paris"]
+    assert ctl.should_training_stop  # untrained model does not know oslo
