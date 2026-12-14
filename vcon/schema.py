@@ -55,6 +55,35 @@ class Schema:
     def distractors(self, key: Key, truth: str, k: int, salt: int = 0) -> List[str]:
         raise NotImplementedError
 
+    def matches(self, key: Key, answer: str, value: str) -> bool:
+        """Does a generated ``answer`` state ``value``? Default: normalised exact match."""
+        return normalize(answer) == normalize(value)
+
+    def verdict(self, key: Key, answer: str, truth: Optional[str], stale: Sequence[str]) -> str:
+        """'correct' | 'stale' | 'wrong' | 'unknown' for one answer, using :meth:`matches`."""
+        if truth is None:
+            return "unknown"
+        if self.matches(key, answer, truth):
+            return "correct"
+        if any(self.matches(key, answer, s) for s in stale):
+            return "stale"
+        return "wrong"
+
+    def raw_question(self, key: Key, i: int, split: str = "eval") -> str:
+        """The question without the QA wrapper (used by the multiple-choice readout)."""
+        q = self.question(key, i, split)
+        if q.startswith("Q: ") and q.endswith(" A:"):
+            return q[3:-3]
+        return q
+
+
+MATCH_MODES = ("exact", "prefix", "contains", "regex")
+
+
+def _contains_phrase(text: str, phrase: str) -> bool:
+    import re
+    return re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
+
 
 class WorldSchema(Schema):
     """The synthetic world's templates and value pools."""
@@ -86,6 +115,14 @@ class RelationTemplates:
     train: List[str] = field(default_factory=list)
     statements: List[str] = field(default_factory=list)
     values: List[str] = field(default_factory=list)
+    match: str = "exact"        # exact | prefix | contains | regex (how an answer is judged)
+    pattern: str = ""           # match == "regex": a regex with {v} for the escaped value
+
+    def __post_init__(self) -> None:
+        if self.match not in MATCH_MODES:
+            raise ValueError(f"match must be one of {MATCH_MODES}, got {self.match!r}")
+        if self.match == "regex" and "{v}" not in self.pattern:
+            raise ValueError("match 'regex' needs a pattern containing {v}")
 
 
 class TemplateSchema(Schema):
@@ -97,9 +134,15 @@ class TemplateSchema(Schema):
     """
 
     def __init__(self, relations: Dict[str, RelationTemplates], ledger=None,
-                 qa_format: str = QA_FORMAT) -> None:
+                 qa_format: str = QA_FORMAT, aliases: Optional[Dict[str, List[str]]] = None) -> None:
         self.relations = relations
         self.qa_format = qa_format
+        # canonical value -> accepted surface forms (normalised); symmetric lookup below
+        self.aliases: Dict[str, set] = {}
+        for canon, forms in (aliases or {}).items():
+            group = {normalize(canon)} | {normalize(f) for f in forms}
+            for g in group:
+                self.aliases.setdefault(g, set()).update(group)
         for name, r in relations.items():
             if not r.eval:
                 raise ValueError(f"relation {name!r} needs at least one eval template")
@@ -115,8 +158,35 @@ class TemplateSchema(Schema):
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
         fmt = raw.pop("_qa_format", QA_FORMAT)
+        aliases = raw.pop("_aliases", None)
         rels = {k: RelationTemplates(**v) for k, v in raw.items()}
-        return cls(rels, ledger, fmt)
+        return cls(rels, ledger, fmt, aliases)
+
+    def forms(self, value: str) -> set:
+        """Every accepted surface form of ``value`` (normalised): itself plus its aliases."""
+        v = normalize(value)
+        return self.aliases.get(v, {v})
+
+    def matches(self, key: Key, answer: str, value: str) -> bool:
+        import re
+        r = self.relations.get(key[1])
+        mode = r.match if r else "exact"
+        a = normalize(answer)
+        for f in self.forms(value):
+            if mode == "exact" and a == f:
+                return True
+            if mode == "prefix" and (a == f or a.startswith(f + " ") or a.startswith(f + ",")):
+                return True
+            if mode == "contains" and _contains_phrase(a, f):
+                return True
+            if mode == "regex" and re.fullmatch(r.pattern.replace("{v}", re.escape(f)), a, re.I):
+                return True
+        return False
+
+    def raw_question(self, key: Key, i: int, split: str = "eval") -> str:
+        r = self._rel(key)
+        qs = r.eval if split == "eval" else r.train
+        return qs[i % len(qs)].format(s=key[0])
 
     def observe(self, ledger) -> None:
         """Add every value seen in ``ledger`` to its relation's distractor pool."""
@@ -151,7 +221,7 @@ class TemplateSchema(Schema):
         return [forms[i % len(forms)] for i in range(n)]
 
     def distractors(self, key: Key, truth: str, k: int, salt: int = 0) -> List[str]:
-        bad = {normalize(truth), normalize(key[0])}
+        bad = set(self.forms(truth)) | {normalize(key[0])}
         pool = [v for v in self._pool.get(key[1], []) if normalize(v) not in bad]
         pool = list(dict.fromkeys(pool))
         _rng("distractor", key[0], key[1], salt).shuffle(pool)

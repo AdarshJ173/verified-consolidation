@@ -88,20 +88,24 @@ def cmd_bench(a):
           f"locality={f['locality']:.3f}  -> {path}")
 
 
-def _load_backend(spec: str, lora_r: int = 0, device=None, dtype: str = "auto"):
+def _load_backend(spec: str, lora_r: int = 0, device=None, dtype: str = "auto", chat: bool = False):
     """``tiny:path.pt`` | ``hf:name-or-path`` (``hf:`` may be omitted)."""
     if spec.startswith("tiny:"):
         from .backends.tiny import TinyBackend
         return TinyBackend.from_state(torch.load(spec[5:]))
     from .backends.hf import HFBackend
     name = spec[3:] if spec.startswith("hf:") else spec
-    return HFBackend.from_pretrained(name, lora_r=lora_r, device=device, dtype=dtype)
+    return HFBackend.from_pretrained(name, lora_r=lora_r, device=device, dtype=dtype, chat=chat)
 
 
 def _load_schema(a, ledger):
     if a.templates:
         from .schema import TemplateSchema
-        return TemplateSchema.from_json(a.templates, ledger)
+        sc = TemplateSchema.from_json(a.templates, ledger)
+        if getattr(a, "match", None):
+            from dataclasses import replace
+            sc.relations = {k: replace(r, match=a.match) for k, r in sc.relations.items()}
+        return sc
     from .world import WorldConfig, make_world
     return make_world(WorldConfig(seed=a.world_seed))
 
@@ -117,15 +121,18 @@ def cmd_audit(a):
     torch.set_num_threads(a.threads)
     led = _load_ledger(a.ledger)
     schema = _load_schema(a, led)
-    be = _load_backend(a.model, device=a.device, dtype=a.dtype)
+    if a.chat and a.model.startswith("tiny:"):
+        sys.exit("--chat needs a Hugging Face model with a chat template")
+    be = _load_backend(a.model, device=a.device, dtype=a.dtype, chat=a.chat)
     if a.adapter:
         from peft import PeftModel
         be.model = PeftModel.from_pretrained(be.model, a.adapter)
     keys = led.keys(a.at)
     if a.limit:
         keys = keys[: a.limit]
-    rep = audit(be, led, schema, keys=keys, t=a.at, tau=a.tau,
-                meta={"model": a.model, "adapter": a.adapter, "ledger": a.ledger, "at": a.at,
+    rep = audit(be, led, schema, keys=keys, t=a.at, tau=a.tau, readout=a.readout,
+                meta={"model": a.model, "adapter": a.adapter, "chat": a.chat, "match": a.match,
+                      "ledger": a.ledger, "at": a.at,
                       "date": time.strftime("%Y-%m-%d"), "code": _code_version()})
     print(rep.summary())
     if a.out:
@@ -270,6 +277,13 @@ def main(argv=None):
     pa.add_argument("--max-drop", type=float, default=None, help="max retention drop vs baseline")
     pa.add_argument("--max-regressed", type=int, default=None)
     pa.add_argument("--show", type=int, default=20)
+    pa.add_argument("--readout", default="generate", choices=["generate", "mcq"],
+                    help="generate: greedy answer, exact/alias match; mcq: score lettered options "
+                         "(recognition, easier than recall; for chatty models)")
+    pa.add_argument("--chat", action="store_true",
+                    help="wrap questions in the tokenizer's chat template (thinking off)")
+    pa.add_argument("--match", default=None, choices=["exact", "prefix", "contains", "regex"],
+                    help="override every relation's answer matching (templates file sets it per relation)")
     pa.set_defaults(fn=cmd_audit)
 
     pc = sub.add_parser("consolidate", help="train ledger events after --since into a model")

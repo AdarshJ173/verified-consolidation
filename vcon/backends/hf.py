@@ -19,8 +19,12 @@ from .base import Backend, Example
 
 class HFBackend(Backend):
     def __init__(self, model, tokenizer, device: Optional[str] = None, max_len: int = 256,
-                 stop: Sequence[str] = ("\n",), chunk: int = 32):
+                 stop: Sequence[str] = ("\n",), chunk: int = 32, chat: bool = False):
         self.chunk = chunk  # rows per forward pass when scoring/generating without grad
+        # chat=True: wrap every non-empty prompt in the tokenizer's chat template as a
+        # single user turn (thinking disabled where the template supports it, e.g. Qwen3);
+        # the completion is then the assistant's reply, with no leading space.
+        self.chat = chat
         self.model = model
         self.tok = tokenizer
         self.device = device or next(model.parameters()).device
@@ -51,11 +55,24 @@ class HFBackend(Backend):
     def _ids(self, text: str) -> List[int]:
         return self.tok(text, add_special_tokens=False)["input_ids"] if text else []
 
+    def wrap(self, prompt: str) -> str:
+        """The prompt as the model sees it (chat template applied when ``chat``)."""
+        if not (self.chat and prompt):
+            return prompt
+        msgs = [{"role": "user", "content": prompt}]
+        try:
+            return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
+                                                enable_thinking=False)
+        except TypeError:
+            return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+
+    def _bos(self) -> List[int]:
+        return [self.tok.bos_token_id] if self.tok.bos_token_id is not None and not self.chat else []
+
     def _encode_pair(self, prompt: str, completion: str):
-        bos = [self.tok.bos_token_id] if self.tok.bos_token_id is not None else []
-        p = bos + self._ids(prompt)
+        p = self._bos() + self._ids(self.wrap(prompt))
         eos = [self.tok.eos_token_id] if self.append_eos else []
-        c = self._ids((" " if prompt else "") + completion) + eos
+        c = self._ids((" " if prompt and not self.chat else "") + completion) + eos
         ids = (p + c)[: self.max_len]
         return ids, len(p)
 
@@ -129,8 +146,8 @@ class HFBackend(Backend):
         side = self.tok.padding_side
         self.tok.padding_side = "left"
         try:
-            bos = self.tok.bos_token if self.tok.bos_token_id is not None else ""
-            enc = self.tok([bos + p for p in prompts], return_tensors="pt", padding=True,
+            bos = self.tok.bos_token if self._bos() else ""
+            enc = self.tok([bos + self.wrap(p) for p in prompts], return_tensors="pt", padding=True,
                            add_special_tokens=False).to(self.device)
             out = self.model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
                                       pad_token_id=self.tok.pad_token_id,

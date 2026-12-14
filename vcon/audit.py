@@ -80,10 +80,17 @@ class AuditReport:
 
 def audit(backend: Backend, ledger, schema, keys: Optional[Iterable[Key]] = None,
           t: Optional[int] = None, tau: float = 1.0, n_templates: int = 2,
-          n_distractors: int = 4, batch: int = 256, meta: Optional[dict] = None) -> AuditReport:
-    """Probe every fact in ``ledger`` (or ``keys``) on held-out templates."""
+          n_distractors: int = 4, batch: int = 256, meta: Optional[dict] = None,
+          readout: str = "generate") -> AuditReport:
+    """Probe every fact in ``ledger`` (or ``keys``) on held-out templates.
+
+    ``readout="mcq"`` scores lettered options instead of generating (see
+    :class:`~vcon.probes.Prober`); a report records its readout, and ``diff``
+    refuses to compare reports made with different readouts.
+    """
     keys = list(keys) if keys is not None else ledger.keys(t)
-    prober = Prober(schema, n_distractors=n_distractors, n_templates=n_templates, split="eval")
+    prober = Prober(schema, n_distractors=n_distractors, n_templates=n_templates, split="eval",
+                    readout=readout)
     facts: List[FactAudit] = []
     for i in range(0, len(keys), batch):
         chunk = keys[i:i + batch]
@@ -101,7 +108,8 @@ def audit(backend: Backend, ledger, schema, keys: Optional[Iterable[Key]] = None
         mean_margin=sum(f.margin for f in facts) / n if n else 0.0,
         tau=tau,
         facts=facts,
-        meta=dict(meta or {}, forward_pairs=prober.forward_pairs, generations=prober.generations),
+        meta=dict(meta or {}, readout=readout, forward_pairs=prober.forward_pairs,
+                  generations=prober.generations),
     )
 
 
@@ -125,6 +133,9 @@ def diff(baseline: AuditReport, current: AuditReport) -> Diff:
     retention delta is over those same facts, so new facts cannot mask
     collateral forgetting of old ones.
     """
+    ra, rb = baseline.meta.get("readout", "generate"), current.meta.get("readout", "generate")
+    if ra != rb:
+        raise ValueError(f"cannot diff a {ra!r} audit against a {rb!r} audit: different measurements")
     old, new = baseline.by_key(), current.by_key()
     reg, imp, rew = [], [], []
     same = []
