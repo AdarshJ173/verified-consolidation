@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this software or its results, please cite it as below."
+title: "verified-consolidation (vcon): per-fact knowledge audits for language models"
+abstract: >-
+  A hash-chained, time-indexed ledger of facts; a judge-free per-fact audit of a
+  model against it (held / fragile / latent / stale / lost) with a release gate;
+  and a compute-accounted benchmark of methods for writing facts into weights.
+  Includes negative results: at equal compute, margin-scheduled replay loses to
+  plain ledger replay; fine-tuned weights do not compose facts that retrieval
+  composes.
+type: software
+authors:
+  - alias: AdarshJ173
+repository-code: "https://github.com/AdarshJ173/verified-consolidation"
+license: Apache-2.0
+version: 0.1.0
+date-released: "2026-12-14"
+keywords:
+  - continual learning
+  - knowledge editing
+  - catastrophic forgetting
+  - language models
+  - evaluation
+  - retrieval-augmented generation
