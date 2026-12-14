@@ -60,12 +60,20 @@ def cmd_bench(a):
     world, be = _base_model(a.world_seed, a.cache, a.pretrain_steps)
     stream = make_stream(world, StreamConfig(n_events=a.events, seed=a.stream_seed))
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
-                    optimizer=a.optimizer, anchor=a.anchor)
+                    optimizer=a.optimizer, anchor=a.anchor, weight_decay=a.weight_decay,
+                    kl_weight=a.kl_weight, kl_samples=a.kl_samples,
+                    reset_each_update=not a.no_reset_opt)
+    from .consolidate import Distill, EWC
+    if a.ewc_lambda is not None:
+        EWC.lam = a.ewc_lambda
+    if a.distill_weight is not None:
+        Distill.weight = a.distill_weight
     vcfg = None
     if a.method == "verified":
         vcfg = VerifiedConfig(verify=not a.no_verify, contrast=a.contrast and not a.no_contrast,
                               schedule=a.schedule, probe_keys=a.probe_keys, forms=a.forms,
-                              sketch_dim=a.sketch_dim, alpha=a.alpha, floor=a.floor)
+                              sketch_dim=a.sketch_dim, alpha=a.alpha, floor=a.floor,
+                              probe_every=a.probe_every)
     res = run(a.method, be, world, stream, budget=budget, eval_cfg=EvalConfig(every=a.eval_every),
               seed=a.seed, verified_cfg=vcfg)
     res.update({"world_seed": a.world_seed, "stream_seed": a.stream_seed, "tag": a.tag,
@@ -80,20 +88,24 @@ def cmd_bench(a):
           f"locality={f['locality']:.3f}  -> {path}")
 
 
-def _load_backend(spec: str, lora_r: int = 0, device=None, dtype: str = "auto"):
+def _load_backend(spec: str, lora_r: int = 0, device=None, dtype: str = "auto", chat: bool = False):
     """``tiny:path.pt`` | ``hf:name-or-path`` (``hf:`` may be omitted)."""
     if spec.startswith("tiny:"):
         from .backends.tiny import TinyBackend
         return TinyBackend.from_state(torch.load(spec[5:]))
     from .backends.hf import HFBackend
     name = spec[3:] if spec.startswith("hf:") else spec
-    return HFBackend.from_pretrained(name, lora_r=lora_r, device=device, dtype=dtype)
+    return HFBackend.from_pretrained(name, lora_r=lora_r, device=device, dtype=dtype, chat=chat)
 
 
 def _load_schema(a, ledger):
     if a.templates:
         from .schema import TemplateSchema
-        return TemplateSchema.from_json(a.templates, ledger)
+        sc = TemplateSchema.from_json(a.templates, ledger)
+        if getattr(a, "match", None):
+            from dataclasses import replace
+            sc.relations = {k: replace(r, match=a.match) for k, r in sc.relations.items()}
+        return sc
     from .world import WorldConfig, make_world
     return make_world(WorldConfig(seed=a.world_seed))
 
@@ -109,15 +121,18 @@ def cmd_audit(a):
     torch.set_num_threads(a.threads)
     led = _load_ledger(a.ledger)
     schema = _load_schema(a, led)
-    be = _load_backend(a.model, device=a.device, dtype=a.dtype)
+    if a.chat and a.model.startswith("tiny:"):
+        sys.exit("--chat needs a Hugging Face model with a chat template")
+    be = _load_backend(a.model, device=a.device, dtype=a.dtype, chat=a.chat)
     if a.adapter:
         from peft import PeftModel
         be.model = PeftModel.from_pretrained(be.model, a.adapter)
     keys = led.keys(a.at)
     if a.limit:
         keys = keys[: a.limit]
-    rep = audit(be, led, schema, keys=keys, t=a.at, tau=a.tau,
-                meta={"model": a.model, "adapter": a.adapter, "ledger": a.ledger, "at": a.at,
+    rep = audit(be, led, schema, keys=keys, t=a.at, tau=a.tau, readout=a.readout,
+                meta={"model": a.model, "adapter": a.adapter, "chat": a.chat, "match": a.match,
+                      "ledger": a.ledger, "at": a.at,
                       "date": time.strftime("%Y-%m-%d"), "code": _code_version()})
     print(rep.summary())
     if a.out:
@@ -154,7 +169,7 @@ def cmd_consolidate(a):
     schema = _load_schema(a, full)
     be = _load_backend(a.model, lora_r=a.lora_r, device=a.device, dtype=a.dtype)
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
-                    optimizer=a.optimizer, anchor=a.anchor)
+                    optimizer=a.optimizer, anchor=a.anchor, kl_weight=a.kl_weight)
     cls = METHODS[a.method]
     kw = {"config": VerifiedConfig(contrast=a.contrast)} if a.method == "verified" else {}
     anchors = sorted({e.key for e in old})
@@ -199,7 +214,8 @@ def main(argv=None):
 
     pb = sub.add_parser("bench", help="run one method on the Consolidation Speedrun")
     pb.add_argument("--method", default="verified",
-                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "verified"])
+                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "ledger_loss",
+                             "ledger_sm2", "verified", "ewc", "distill"])
     pb.add_argument("--events", type=int, default=1000)
     pb.add_argument("--world-seed", type=int, default=0)
     pb.add_argument("--stream-seed", type=int, default=0)
@@ -216,7 +232,14 @@ def main(argv=None):
     pb.add_argument("--floor", type=float, default=0.05)
     pb.add_argument("--sketch-dim", type=int, default=0)
     pb.add_argument("--anchor", type=int, default=0, help="slots per step replaying pretrained facts")
+    pb.add_argument("--ewc-lambda", type=float, default=None)
+    pb.add_argument("--distill-weight", type=float, default=None)
     pb.add_argument("--probe-keys", type=int, default=48)
+    pb.add_argument("--probe-every", type=int, default=1, help="verified: re-measure margins every n updates")
+    pb.add_argument("--kl-weight", type=float, default=0.0, help="KL-to-base on anchor facts")
+    pb.add_argument("--kl-samples", type=int, default=8)
+    pb.add_argument("--weight-decay", type=float, default=0.0)
+    pb.add_argument("--no-reset-opt", action="store_true", help="keep optimizer state across updates")
     pb.add_argument("--forms", default="varied", choices=["varied", "qa"])
     pb.add_argument("--no-verify", action="store_true")
     pb.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")
@@ -254,19 +277,30 @@ def main(argv=None):
     pa.add_argument("--max-drop", type=float, default=None, help="max retention drop vs baseline")
     pa.add_argument("--max-regressed", type=int, default=None)
     pa.add_argument("--show", type=int, default=20)
+    pa.add_argument("--readout", default="generate", choices=["generate", "mcq"],
+                    help="generate: greedy answer, exact/alias match; mcq: score lettered options "
+                         "(recognition, easier than recall; for chatty models)")
+    pa.add_argument("--chat", action="store_true",
+                    help="wrap questions in the tokenizer's chat template (thinking off)")
+    pa.add_argument("--match", default=None, choices=["exact", "prefix", "contains", "regex"],
+                    help="override every relation's answer matching (templates file sets it per relation)")
     pa.set_defaults(fn=cmd_audit)
 
     pc = sub.add_parser("consolidate", help="train ledger events after --since into a model")
     model_args(pc)
     pc.add_argument("--since", type=int, required=True, help="events with t > since are new writes")
-    pc.add_argument("--method", default="verified",
-                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "verified"])
+    pc.add_argument("--method", default="ledger",
+                    choices=["naive", "replay", "sm2", "surprise", "self", "ledger", "ledger_loss",
+                             "ledger_sm2", "verified", "ewc", "distill"])
     pc.add_argument("--contrast", action="store_true", help="add the stale-contrast hinge")
     pc.add_argument("--lora-r", type=int, default=16, help="LoRA rank for hf models (0 = full)")
     pc.add_argument("--steps", type=int, default=4)
     pc.add_argument("--batch", type=int, default=16)
     pc.add_argument("--rehearsal", type=int, default=8)
-    pc.add_argument("--anchor", type=int, default=0)
+    pc.add_argument("--anchor", type=int, default=0,
+                    help="rehearsal slots per step spent on old (pre --since) facts")
+    pc.add_argument("--kl-weight", type=float, default=0.0,
+                    help="KL-to-base penalty on old facts (0.5 was best on Qwen3; see RESULTS 0b)")
     pc.add_argument("--lr", type=float, default=0.1)
     pc.add_argument("--optimizer", default="sgd", choices=["sgd", "adam"])
     pc.add_argument("--seed", type=int, default=0)

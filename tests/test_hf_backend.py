@@ -80,3 +80,19 @@ def test_trainer_callback_logs_audit_and_can_stop():
     assert h["step"] == 2 and 0.0 <= h["vcon/retention"] <= 1.0
     assert cb.last.facts[0].stale_values == ["paris"]
     assert ctl.should_training_stop  # untrained model does not know oslo
+
+
+def test_chat_template_wraps_prompts_and_drops_bos_and_space():
+    m, tok = tiny()
+    tok.chat_template = ("{% for m in messages %}Q: {{ m['content'] }}{% endfor %}"
+                         "{% if add_generation_prompt %} A:{% endif %}")
+    be = HFBackend(m, tok, device="cpu", chat=True)
+    assert be.wrap("where does ana live ?") == "Q: where does ana live ? A:"
+    assert be.wrap("") == ""
+    ids, start = be._encode_pair("where does ana live ?", "paris")
+    assert ids[0] != tok.bos_token_id
+    plain = HFBackend(m, tok, device="cpu")
+    pid, pstart = plain._encode_pair("Q: where does ana live ? A:", "paris")
+    assert ids == pid[1:] and start == pstart - 1
+    out = be.generate(["where does ana live ?"], max_new_tokens=2)
+    assert len(out) == 1

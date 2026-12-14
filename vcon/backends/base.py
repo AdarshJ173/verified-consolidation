@@ -30,6 +30,13 @@ class Backend(ABC):
         """Greedy completions, stopping at EOS."""
 
     @abstractmethod
+    def kl_to_base(self, examples: Sequence[Example]) -> torch.Tensor:
+        """Mean per-token KL(base || current) over every token of ``examples``.
+
+        The anchor of KL-regularised fine-tuning: keeps the next-token
+        distribution on these texts close to the model before any update."""
+        raise NotImplementedError
+
     def parameters(self) -> Iterable[torch.nn.Parameter]:
         """Trainable parameters."""
 

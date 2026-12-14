@@ -42,16 +42,25 @@ def extra_forward(r: dict) -> float:
     return (c.get("probe_pairs", 0) + c.get("generations", 0) + c.get("contrast_pairs", 0)) / max(1, r["n_events"])
 
 
+def fwd_equiv(r: dict) -> float:
+    """Total compute per update in forward-pass equivalents (see consolidate.Cost.fwd_equiv)."""
+    from .consolidate import Cost
+    c = r.get("cost", {})
+    known = {k: v for k, v in c.items() if k in Cost.__dataclass_fields__}
+    return Cost(**known).fwd_equiv / max(1, r["n_events"])
+
+
 def report(paths: List[str]) -> str:
     runs = load(paths)
     groups: Dict[tuple, List[dict]] = defaultdict(list)
     for r in runs:
         groups[(r.get("tag") or r["method"], r["n_events"])].append(r)
-    lines = ["| method | N | seeds | " + " | ".join(METRICS) + " | retention AUC | extra fwd/update |",
-             "|---|---|---|" + "---|" * (len(METRICS) + 2)]
+    lines = ["| method | N | seeds | " + " | ".join(METRICS) + " | retention AUC | extra fwd/update | total fwd-equiv/update |",
+             "|---|---|---|" + "---|" * (len(METRICS) + 3)]
     for (name, n), rs in sorted(groups.items(), key=lambda kv: -sum(r["final"]["retention"] for r in kv[1]) / len(kv[1])):
         cells = [_ms([r["final"][m] for r in rs]) for m in METRICS]
         cells.append(_ms([auc(r) for r in rs]))
         cells.append(f"{sum(extra_forward(r) for r in rs) / len(rs):.0f}")
+        cells.append(f"{sum(fwd_equiv(r) for r in rs) / len(rs):.0f}")
         lines.append(f"| {name} | {n} | {len(rs)} | " + " | ".join(cells) + " |")
     return "\n".join(lines)

@@ -119,14 +119,21 @@ gradient direction with the next thousand updates needs no rehearsal at all,
 while a fact that shares many needs rehearsal after every one.
 
 **Making (1) cheap: interference sketches.** `∇_θ m_k` lives in `R^D` with `D`
-the parameter count. Store instead a random projection `z_k = P ∇_θ m_k ∈ R^d`,
-with `P ∈ R^{d×D}` having i.i.d. `±1/√d` entries. Then for any vectors `a, b`,
+the parameter count. Store instead a random projection `z_k = P ∇_θ m_k ∈ R^d`.
+The code (`vcon/sketch.py`) uses a CountSketch: each coordinate `j` of the
+parameter vector is hashed to one bucket `h(j) ∈ {1..d}` with a random sign
+`s(j) = ±1`, so `P` has exactly one nonzero `±1` per column and applying it costs
+`O(D)`, not `O(dD)`. For any vectors `a, b`,
 
 ```
 E[⟨Pa, Pb⟩] = ⟨a, b⟩,   Var[⟨Pa, Pb⟩] ≤ 2 ‖a‖² ‖b‖² / d          (2)
 ```
 
-(Johnson–Lindenstrauss / Achlioptas). So the predicted margin of *every* stored
+(the same bound as a dense `±1/√d` Johnson–Lindenstrauss / Achlioptas
+projection; Charikar et al. 2002, Weinberger et al. 2009). The idea of projecting
+LLM gradients to estimate their inner products is not new: TRAK [Park et al.
+2023] and LESS [Xia et al. 2024] do it for data attribution and selection. So the
+predicted margin of *every* stored
 fact after a candidate update costs one `d`-dimensional dot product per fact:
 
 ```
@@ -138,8 +145,16 @@ this repository `P` is applied to a restricted parameter subset (the output head
 and final block, or the LoRA parameters) to keep `D` small. The idea of
 selecting replay by predicted interference goes back to Maximally Interfered
 Retrieval [Aljundi et al., 2019], which uses a virtual look-ahead step; the
-sketch replaces the look-ahead with a precomputed, constant-cost index so it can
-scale to millions of keys.
+sketch replaces the look-ahead with a precomputed, constant-cost index.
+
+**What the sketch actually bought (measured, §7).** The sketched prediction
+needed `d = 16,384` to reach a correlation of `r ≈ 0.86` with the measured margin
+change, and at `d = 4,096` it improved retention AUC by 0.1 point over a single
+scalar drift estimate (82.0 vs 81.9, tuning seed). Storage is `d` floats per key:
+at a million keys and `d = 16,384` that is `10^6 × 16,384 × 4 B ≈ 65.5 GB`. The
+sketch is therefore a negative scaling result in this repository: a correct
+estimator, too expensive for the gain it delivers. It stays in the code as a
+diagnostic, off by default.
 
 ---
 
@@ -183,7 +198,14 @@ its job.
 
 ---
 
-## 5. A minimal model of retention, and why verification is necessary
+## 5. A toy model of retention, and why verification is necessary
+
+This section is an intuition pump, not a theorem about networks: a two-state
+abstraction with made-up rates that makes the role of an external truth source
+obvious. The same conclusion, in far more generality, is the model-collapse
+literature: training on your own outputs without fresh outside data degrades
+[Shumailov et al., Nature 2024], while keeping the real data in the mix avoids it
+[Gerstgrasser et al. 2024].
 
 Abstract each fact as a two-state Markov chain: **known** or **not-known**. Per
 update, an un-rehearsed known fact is knocked out with probability `p` (from
@@ -205,10 +227,10 @@ absorbing state, and
 R_t → 0     whenever p (1 − r a) > 0                                    (6)
 ```
 
-Unverified self-rehearsal can only slow the decay, never reverse it. This is the
-continual-learning version of model collapse: a loop with no external information
-source cannot correct its own errors [cf. 2510.16657]. The ledger is the external
-information source.
+In the toy model, unverified self-rehearsal can only slow the decay, never reverse
+it: a loop with no external information source cannot correct its own errors.
+The ledger is the external information source. (Measured: self-rehearsal ends at
+10% retention vs 8% for no rehearsal at all, RESULTS.md.)
 
 **Prediction 1 (scaling with stream length).** For fixed `B`, `r = B/N` falls as
 the ledger grows, and (5) gives
@@ -324,3 +346,13 @@ answers (stale rate ≤ 0.5%). The hinge is off by default.
 - 2510.16657 — *Escaping Model Collapse via Synthetic Data Verification* (2025)
 - Aljundi et al., *Online Continual Learning with Maximally Interfered Retrieval*, NeurIPS 2019
 - Achlioptas, *Database-friendly random projections*, PODS 2001
+- Charikar, Chen, Farach-Colton, *Finding frequent items in data streams* (CountSketch), ICALP 2002
+- Weinberger et al., *Feature hashing for large scale multitask learning*, ICML 2009
+- Park et al., *TRAK: Attributing Model Behavior at Scale*, ICML 2023
+- Xia et al., *LESS: Selecting Influential Data for Targeted Instruction Tuning*, ICML 2024
+- Shumailov et al., *AI models collapse when trained on recursively generated data*, Nature 2024
+- Gerstgrasser et al., *Is Model Collapse Inevitable?*, 2024
+
+The 2025–2026 preprints above are cited for context only; no claim in this
+repository rests on a number quoted from them. Every result we state is one we
+reproduce (RESULTS.md).

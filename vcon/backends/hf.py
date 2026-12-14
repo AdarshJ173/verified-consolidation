@@ -19,13 +19,18 @@ from .base import Backend, Example
 
 class HFBackend(Backend):
     def __init__(self, model, tokenizer, device: Optional[str] = None, max_len: int = 256,
-                 stop: Sequence[str] = ("\n",), chunk: int = 32):
+                 stop: Sequence[str] = ("\n",), chunk: int = 32, chat: bool = False):
         self.chunk = chunk  # rows per forward pass when scoring/generating without grad
+        # chat=True: wrap every non-empty prompt in the tokenizer's chat template as a
+        # single user turn (thinking disabled where the template supports it, e.g. Qwen3);
+        # the completion is then the assistant's reply, with no leading space.
+        self.chat = chat
         self.model = model
         self.tok = tokenizer
         self.device = device or next(model.parameters()).device
         self.max_len = max_len
         self.stop = tuple(stop)
+        self.append_eos = True  # score/train "answer<eos>"; switch off to score free-text continuations
         if self.tok.pad_token_id is None:
             self.tok.pad_token = self.tok.eos_token
         self.model.to(self.device)
@@ -50,10 +55,24 @@ class HFBackend(Backend):
     def _ids(self, text: str) -> List[int]:
         return self.tok(text, add_special_tokens=False)["input_ids"] if text else []
 
+    def wrap(self, prompt: str) -> str:
+        """The prompt as the model sees it (chat template applied when ``chat``)."""
+        if not (self.chat and prompt):
+            return prompt
+        msgs = [{"role": "user", "content": prompt}]
+        try:
+            return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
+                                                enable_thinking=False)
+        except TypeError:
+            return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+
+    def _bos(self) -> List[int]:
+        return [self.tok.bos_token_id] if self.tok.bos_token_id is not None and not self.chat else []
+
     def _encode_pair(self, prompt: str, completion: str):
-        bos = [self.tok.bos_token_id] if self.tok.bos_token_id is not None else []
-        p = bos + self._ids(prompt)
-        c = self._ids((" " if prompt else "") + completion) + [self.tok.eos_token_id]
+        p = self._bos() + self._ids(self.wrap(prompt))
+        eos = [self.tok.eos_token_id] if self.append_eos else []
+        c = self._ids((" " if prompt and not self.chat else "") + completion) + eos
         ids = (p + c)[: self.max_len]
         return ids, len(p)
 
@@ -99,6 +118,19 @@ class HFBackend(Backend):
         lp, m = self._token_logprobs([p for p, _ in examples], [c for _, c in examples])
         return -(lp * m).sum() / m.sum().clamp(min=1)
 
+    def kl_to_base(self, examples: Sequence[Example]) -> torch.Tensor:
+        """With LoRA the base model is the same weights with the adapter off: no extra memory."""
+        if not hasattr(self.model, "disable_adapter"):
+            raise ValueError("kl_to_base needs a LoRA (PEFT) model: load with lora_r > 0")
+        ids, att, _ = self._batch([p for p, _ in examples], [c for _, c in examples])
+        valid = att[:, 1:].bool()
+        self.model.train()
+        lq = torch.log_softmax(self.model(input_ids=ids, attention_mask=att).logits[:, :-1].float(), -1)
+        with torch.no_grad(), self.model.disable_adapter():
+            lp = torch.log_softmax(self.model(input_ids=ids, attention_mask=att).logits[:, :-1].float(), -1)
+        kl = (lp.exp() * (lp - lq)).sum(-1)
+        return (kl * valid).sum() / valid.sum().clamp(min=1)
+
     @torch.no_grad()
     def generate(self, prompts: Sequence[str], max_new_tokens: int = 12) -> List[str]:
         prompts = list(prompts)
@@ -114,8 +146,8 @@ class HFBackend(Backend):
         side = self.tok.padding_side
         self.tok.padding_side = "left"
         try:
-            bos = self.tok.bos_token if self.tok.bos_token_id is not None else ""
-            enc = self.tok([bos + p for p in prompts], return_tensors="pt", padding=True,
+            bos = self.tok.bos_token if self._bos() else ""
+            enc = self.tok([bos + self.wrap(p) for p in prompts], return_tensors="pt", padding=True,
                            add_special_tokens=False).to(self.device)
             out = self.model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
                                       pad_token_id=self.tok.pad_token_id,

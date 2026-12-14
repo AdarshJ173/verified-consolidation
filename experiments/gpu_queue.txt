@@ -1,6 +1,33 @@
 # GPU queue (see experiments/gpu_worker.py). One job per line: <id> <real_model.py args>
-# Iteration 1: Qwen3-0.6B, 1 seed, does the tiny-model story hold on a real model?
-q06-naive-s0      --model Qwen/Qwen3-0.6B --method naive    --events 200 --stream-seed 0
-q06-ledger-s0     --model Qwen/Qwen3-0.6B --method ledger   --events 200 --stream-seed 0
-q06-verified-s0   --model Qwen/Qwen3-0.6B --method verified --events 200 --stream-seed 0
-q06-ledger_a2-s0  --model Qwen/Qwen3-0.6B --method ledger   --events 200 --stream-seed 0 --anchor 2
+# Experiment 1, wave A: learning-rate sweep on Qwen3-0.6B, 100 updates, all locality readouts.
+e1b-ledger-lr3e-5  --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-5
+e1b-ledger-lr1e-4  --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 1e-4
+e1b-ledger-lr3e-4  --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4
+e1b-naive-lr1e-4   --model Qwen/Qwen3-0.6B --method naive  --events 100 --eval-every 25 --lr 1e-4
+# Experiment 1, wave B: guardrails at lr 3e-4 (lowest lr reaching >= 90% retention in wave A)
+e1-naive-lr3e-4   --model Qwen/Qwen3-0.6B --method naive  --events 100 --eval-every 25 --lr 3e-4
+e1-capA2          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --anchor 2 --anchor-kind capitals
+e1-factsA2        --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --anchor 2 --anchor-kind facts
+e1-genA2          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --anchor 2 --anchor-kind general
+e1-kl0.1          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 0.1 --anchor-kind general
+e1-kl0.5          --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 0.5 --anchor-kind general
+e1-wd10           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --weight-decay 10
+# wave B reruns after out-of-memory (4 jobs shared the GPU without a memory cap)
+e1b-kl2           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --kl-weight 2 --anchor-kind general
+e1b-wd1           --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --weight-decay 1
+e1b-noreset       --model Qwen/Qwen3-0.6B --method ledger --events 100 --eval-every 25 --lr 3e-4 --no-reset-opt
+# Experiments 2 + 3 on Qwen3-1.7B: equal-compute kill test, every arm ending with weights vs RAG
+# (200 updates + the friends' cities for 2-hop questions; no guardrail, as in the CPU kill test)
+e2b-ledger        --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4
+e2-ledger-s9      --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --steps 9
+e2-verified       --model Qwen/Qwen3-1.7B --method verified    --events 200 --two-hop --rag-eval --lr 3e-4
+e2-ledger_loss    --model Qwen/Qwen3-1.7B --method ledger_loss --events 200 --two-hop --rag-eval --lr 3e-4
+e2-replay         --model Qwen/Qwen3-1.7B --method replay      --events 200 --two-hop --rag-eval --lr 3e-4
+e2-naive          --model Qwen/Qwen3-1.7B --method naive       --events 200 --two-hop --rag-eval --lr 3e-4
+e2-ledger-lr1e-4  --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 1e-4
+# Experiment 3b: does 2-hop in weights need the composed fact written explicitly? (+37 derived writes)
+e3-derived        --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --derive-2hop --rag-eval --lr 3e-4
+# Experiment 1 confirmation on Qwen3-1.7B: the two best guardrails from 0.6B, same stream as Exp 2
+e1x-capA2         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --anchor 2 --anchor-kind capitals
+e1x-kl0.5         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --kl-weight 0.5 --anchor-kind general
+e1y-kl0.5         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --kl-weight 0.5 --anchor-kind general --mem-fraction 0.9

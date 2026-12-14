@@ -38,15 +38,35 @@ class KeyProbe:
         return "lost"
 
 
+LETTERS = "ABCDEFGHIJ"
+
+
+def mcq_prompt(question: str, options: Sequence[str]) -> str:
+    lines = [question] + [f"{LETTERS[i]}. {o}" for i, o in enumerate(options)]
+    return "\n".join(lines) + "\nAnswer:"
+
+
 class Prober:
     def __init__(self, schema, n_distractors: int = 4, n_templates: int = 2,
-                 split: str = "eval", chunk: int = 1024):
-        """``schema``: a :class:`~vcon.schema.Schema` (or a synthetic ``World``)."""
+                 split: str = "eval", chunk: int = 1024, readout: str = "generate"):
+        """``schema``: a :class:`~vcon.schema.Schema` (or a synthetic ``World``).
+
+        ``readout``: ``"generate"`` (greedy answer, judged by ``schema.verdict``) or
+        ``"mcq"`` (the truth, stale values and distractors as lettered options in a
+        per-template shuffled order; the model's answer is its highest-scoring letter,
+        and the margin is between letters). MCQ suits chat models that do not answer
+        tersely and needs no generation, but it measures recognition among listed
+        options, which is easier than recall: do not compare its numbers to the
+        generate readout's.
+        """
+        if readout not in ("generate", "mcq"):
+            raise ValueError("readout must be 'generate' or 'mcq'")
         self.schema: Schema = as_schema(schema)
         self.n_distractors = n_distractors
         self.n_templates = n_templates
         self.split = split
         self.chunk = chunk
+        self.readout = readout
         self.forward_pairs = 0   # cost accounting
         self.generations = 0
 
@@ -103,12 +123,59 @@ class Prober:
         out = {}
         for j, k in enumerate(keys):
             a = tuple(answers[j * self.n_templates:(j + 1) * self.n_templates])
-            out[k] = (a, tuple(ledger.check(k, x, t) for x in a))
+            truth, stale = ledger.truth(k, t), ledger.stale(k, t)
+            out[k] = (a, tuple(self.schema.verdict(k, x, truth, stale) for x in a))
+        return out
+
+    def mcq(self, be: Backend, ledger: Ledger, keys: Sequence[Key],
+            t: Optional[int] = None) -> Dict[Key, KeyProbe]:
+        """Multiple-choice readout: one scored pair per option per template, no generation."""
+        import random
+        prompts: List[str] = []
+        comps: List[str] = []
+        layout = []  # key, options per template, letter index of truth, stale set
+        for k in keys:
+            truth, comp, n_stale = self.candidates(ledger, k, t)
+            opts = ([truth] + comp)[: len(LETTERS)]
+            stale = set(opts[1:1 + n_stale])
+            per_t = []
+            for i in range(self.n_templates):
+                order = list(opts)
+                random.Random(f"mcq|{k[0]}|{k[1]}|{i}").shuffle(order)
+                p = mcq_prompt(self.schema.raw_question(k, i, self.split), order)
+                prompts.extend([p] * len(order))
+                comps.extend(LETTERS[j] for j in range(len(order)))
+                per_t.append(order)
+            layout.append((k, per_t, truth, stale))
+        scores = self._score(be, prompts, comps)
+        out: Dict[Key, KeyProbe] = {}
+        pos = 0
+        for k, per_t, truth, stale in layout:
+            worst, worst_stale, answers, verdicts = float("inf"), False, [], []
+            for order in per_t:
+                s = scores[pos:pos + len(order)]
+                pos += len(order)
+                ti = order.index(truth)
+                pick = order[int(torch.argmax(s))]
+                others = [j for j in range(len(order)) if j != ti]
+                if others:
+                    j = max(others, key=lambda j: float(s[j]))
+                    m, top_stale = float(s[ti] - s[j]), order[j] in stale
+                else:
+                    m, top_stale = float(s[ti]), False
+                if m < worst:
+                    worst, worst_stale = m, top_stale
+                answers.append(pick)
+                verdicts.append("correct" if pick == truth else "stale" if pick in stale else "wrong")
+            out[k] = KeyProbe(worst, worst_stale, sum(v == "correct" for v in verdicts) / len(verdicts),
+                              tuple(answers), tuple(verdicts))
         return out
 
     def probe(self, be: Backend, ledger: Ledger, keys: Sequence[Key],
               t: Optional[int] = None) -> Dict[Key, KeyProbe]:
         keys = list(keys)
+        if self.readout == "mcq":
+            return self.mcq(be, ledger, keys, t)
         m = self.margins(be, ledger, keys, t)
         r = self.recall(be, ledger, keys, t)
         out = {}

@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from vcon.backends.tiny import TinyBackend, TinyConfig, WordTokenizer
-from vcon.consolidate import METHODS, Budget, Verified
+from vcon.consolidate import METHODS, Budget, Verified, VerifiedConfig
 from vcon.ledger import normalize
 from vcon.world import StreamConfig, WorldConfig, make_stream, make_world
 
@@ -60,10 +60,53 @@ def test_never_trains_stale_values(name):
 
 
 def test_verified_corrects_wrong_answers():
+    # with the contrast term on, generations are needed to decide which stale pairs to push down
     w, s, be = setup(30)
-    con = Verified(be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0)
+    con = Verified(be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0,
+                   config=VerifiedConfig(contrast=True))
     for ev in s:
         con.update(ev)
     # an untrained tiny model is mostly wrong: verification must have failed and corrected
     assert con.stats["verified_fail"] > 0
     assert con.cost.generations > 0 and con.cost.probe_pairs > 0
+
+
+def test_verified_skips_dead_generations():
+    # without contrast the check cannot change a target (THEORY 7.1): no generation is spent
+    w, s, be = setup(20)
+    con = Verified(be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0)
+    for ev in s:
+        con.update(ev)
+    assert con.cost.generations == 0
+
+
+def test_kl_to_base_zero_at_start_and_grows():
+    w, s, be = setup(4)
+    ex = [(w.words()[0], w.words()[1])]
+    assert float(be.kl_to_base(ex)) < 1e-6
+    con = METHODS["naive"](be, w, w.base_ledger(), Budget(steps=2, batch=8, rehearsal=4), seed=0)
+    for ev in s:
+        con.update(ev)
+    assert float(be.kl_to_base(ex)) > 0
+
+
+def test_kl_weight_counts_cost():
+    w, s, be = setup(4)
+    b = Budget(steps=2, batch=8, rehearsal=4, kl_weight=1.0, kl_samples=4)
+    con = METHODS["ledger"](be, w, w.base_ledger(), b, seed=0)
+    for ev in s:
+        con.update(ev)
+    assert con.cost.kl_examples == 4 * 2 * len(s)
+    assert con.cost.fwd_equiv > 3 * con.cost.train_examples and con.cost.wall_sec > 0
+
+
+def test_probe_every_skips_probes():
+    w, s, be = setup(12)
+    costs = []
+    for pe in (1, 4):
+        con = Verified(be, w, w.base_ledger(), Budget(steps=1, batch=8, rehearsal=4), seed=0,
+                       config=VerifiedConfig(probe_every=pe))
+        for ev in s:
+            con.update(ev)
+        costs.append(con.cost.probe_pairs)
+    assert 0 < costs[1] < costs[0]

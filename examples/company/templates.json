@@ -1,17 +1,56 @@
 {
+  "_aliases": {
+    "Porto": [
+      "Oporto"
+    ],
+    "Montreal": [
+      "Montréal"
+    ],
+    "Mei Lindqvist": [
+      "M. Lindqvist"
+    ]
+  },
   "headquartered_in": {
-    "eval": ["Where is {s} headquartered?", "Which city hosts the head office of {s}?"],
-    "train": ["In which city is {s} based?", "Where is the main office of {s}?"],
-    "statements": ["{s} is headquartered in {v}.", "The head office of {s} is in {v}."]
+    "eval": [
+      "Where is {s} headquartered?",
+      "Which city hosts the head office of {s}?"
+    ],
+    "train": [
+      "In which city is {s} based?",
+      "Where is the main office of {s}?"
+    ],
+    "statements": [
+      "{s} is headquartered in {v}.",
+      "The head office of {s} is in {v}."
+    ]
   },
   "ceo": {
-    "eval": ["Who runs {s}?", "Who is the CEO of {s}?"],
-    "train": ["Who is the chief executive of {s}?", "Who leads {s}?"],
-    "statements": ["{s} is led by {v}.", "The chief executive of {s} is {v}."]
+    "eval": [
+      "Who runs {s}?",
+      "Who is the CEO of {s}?"
+    ],
+    "train": [
+      "Who is the chief executive of {s}?",
+      "Who leads {s}?"
+    ],
+    "statements": [
+      "{s} is led by {v}.",
+      "The chief executive of {s} is {v}."
+    ],
+    "match": "prefix"
   },
   "flagship_product": {
-    "eval": ["What is the flagship product of {s}?", "Which product is {s} best known for?"],
-    "train": ["What does {s} mainly sell?", "Name the main product of {s}."],
-    "statements": ["The flagship product of {s} is {v}.", "{s} is best known for {v}."]
+    "eval": [
+      "What is the flagship product of {s}?",
+      "Which product is {s} best known for?"
+    ],
+    "train": [
+      "What does {s} mainly sell?",
+      "Name the main product of {s}."
+    ],
+    "statements": [
+      "The flagship product of {s} is {v}.",
+      "{s} is best known for {v}."
+    ]
   }
 }
