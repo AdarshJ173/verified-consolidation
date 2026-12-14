@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import torch
 
@@ -60,7 +60,10 @@ class Consolidator:
     uses_rehearsal = True
 
     def __init__(self, backend: Backend, world: World, ledger: Ledger, budget: Budget,
-                 seed: int = 0):
+                 seed: int = 0, anchors: Optional[List[Key]] = None):
+        """``world``: a synthetic World or any :class:`~vcon.schema.Schema`.
+        ``anchors``: facts to replay in ``budget.anchor`` slots (default: the
+        world's anchor pool)."""
         self.be = backend
         self.world = world
         self.schema = as_schema(world)
@@ -72,7 +75,19 @@ class Consolidator:
         self.t = 0
         self.stream_keys: List[Key] = []
         self._stream_set: set = set()
-        self._anchor_pool: List[Key] = anchor_pool(world) if budget.anchor and isinstance(world, World) else []
+        if anchors is None and budget.anchor and isinstance(world, World):
+            anchors = anchor_pool(world)
+        self._anchor_pool: List[Key] = list(anchors or []) if budget.anchor else []
+
+    def preload(self, events: Iterable[Event]) -> None:
+        """Register facts the model already holds: they enter the ledger and the
+        rehearsal pool (so later updates protect them) without any training."""
+        for ev in events:
+            self.ledger.append(ev)
+            self.t = max(self.t, ev.t)
+            if ev.key not in self._stream_set:
+                self._stream_set.add(ev.key)
+                self.stream_keys.append(ev.key)
 
     def _make_opt(self) -> torch.optim.Optimizer:
         b = self.budget
@@ -304,8 +319,9 @@ class Verified(Consolidator):
     """
     name = "verified"
 
-    def __init__(self, backend, world, ledger, budget, seed=0, config: Optional[VerifiedConfig] = None):
-        super().__init__(backend, world, ledger, budget, seed)
+    def __init__(self, backend, world, ledger, budget, seed=0, config: Optional[VerifiedConfig] = None,
+                 anchors=None):
+        super().__init__(backend, world, ledger, budget, seed, anchors)
         from .memory import make_index
         self.cfg = config or VerifiedConfig()
         self.prober = Prober(self.schema, n_templates=1, split="train")

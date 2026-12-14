@@ -1,0 +1,9 @@
+{"t": 1, "subject": "Halcyon Robotics", "relation": "headquartered_in", "value": "Lisbon", "source": "registry-2024"}
+{"t": 1, "subject": "Halcyon Robotics", "relation": "ceo", "value": "Ada Okafor", "source": "registry-2024"}
+{"t": 1, "subject": "Halcyon Robotics", "relation": "flagship_product", "value": "Kestrel arm", "source": "site-2024"}
+{"t": 1, "subject": "Brightwell Foods", "relation": "headquartered_in", "value": "Nairobi", "source": "registry-2024"}
+{"t": 1, "subject": "Brightwell Foods", "relation": "ceo", "value": "Tomas Vidal", "source": "registry-2024"}
+{"t": 1, "subject": "Brightwell Foods", "relation": "flagship_product", "value": "Sunmill oats", "source": "site-2024"}
+{"t": 2, "subject": "Halcyon Robotics", "relation": "headquartered_in", "value": "Porto", "source": "press-2025-03"}
+{"t": 3, "subject": "Brightwell Foods", "relation": "ceo", "value": "Mei Lindqvist", "source": "press-2025-06"}
+{"t": 3, "subject": "Corvid Analytics", "relation": "headquartered_in", "value": "Montreal", "source": "registry-2025"}
