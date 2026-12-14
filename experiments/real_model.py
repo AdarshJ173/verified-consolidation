@@ -288,11 +288,11 @@ def rag_queries(ledger, stream_keys, schema, rng, n_max=120):
     return q1 + q2[:n_max] + q3[:n_max // 2]
 
 
-def weights_vs_rag(be, ledger, stream_keys, schema, k=8):
+def weights_vs_rag(be, ledger, stream_keys, schema, k=8, n_max=120):
     """Experiment 3: the trained weights vs the frozen base model reading the same ledger."""
     from vcon.rag import FactStore, run_queries
     rng = random.Random(1)
-    queries = rag_queries(ledger, stream_keys, schema, rng)
+    queries = rag_queries(ledger, stream_keys, schema, rng, n_max)
 
     def statement(key, v):
         return schema.relations[key[1]].statements[0].format(s=key[0], v=v)
