@@ -367,6 +367,7 @@ def main():
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--out", default="results/real")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--mem-fraction", type=float, default=0.0, help="GPU memory cap for this job (0: share)")
     ap.add_argument("--smoke", action="store_true", help="6 facts per domain, 4 anchors: CPU plumbing check")
     a = ap.parse_args()
     domains = {d: (rel, dict(list(t.items())[:6]) if a.smoke else t, tp, cl)
@@ -375,10 +376,10 @@ def main():
 
     torch.manual_seed(0)
     torch.set_num_threads(a.threads)
-    if torch.cuda.is_available() and os.environ.get("VCON_PARALLEL"):
+    if torch.cuda.is_available() and (a.mem_fraction or os.environ.get("VCON_PARALLEL")):
         # a fair share of the GPU per job: the caching allocator frees its cache at the cap
         # instead of starving the other jobs into out-of-memory errors
-        torch.cuda.set_per_process_memory_fraction(0.95 / int(os.environ["VCON_PARALLEL"]))
+        torch.cuda.set_per_process_memory_fraction(a.mem_fraction or 0.95 / int(os.environ["VCON_PARALLEL"]))
     if a.ewc_lambda is not None:
         EWC.lam = a.ewc_lambda
     if a.distill_weight is not None:

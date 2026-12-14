@@ -30,3 +30,4 @@ e3-derived        --model Qwen/Qwen3-1.7B --method ledger      --events 200 --tw
 # Experiment 1 confirmation on Qwen3-1.7B: the two best guardrails from 0.6B, same stream as Exp 2
 e1x-capA2         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --anchor 2 --anchor-kind capitals
 e1x-kl0.5         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --kl-weight 0.5 --anchor-kind general
+e1y-kl0.5         --model Qwen/Qwen3-1.7B --method ledger      --events 200 --two-hop --rag-eval --lr 3e-4 --kl-weight 0.5 --anchor-kind general --mem-fraction 0.9
