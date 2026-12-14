@@ -155,14 +155,17 @@ examples:
    it will be wrong after this update if not rehearsed:
    `r_k = σ(−m̂_k / s)`, with `m̂_k` from (3) (or from the last measured margin if
    sketches are disabled) and `s` a temperature.
-3. **Select.** Rehearse the `B` keys with the highest `r_k · ρ_k`, where `ρ_k` is
-   the probability rehearsal repairs the key (estimated online per state).
+3. **Select.** Sample `B` keys without replacement with weight `w_k`:
+   `r_k^α + floor` (`sampled`) or `4 r_k (1 − r_k) + floor` (`gain`, §7.2).
+   The floor keeps every key reachable. `greedy` (top-`B` risk) and `uniform`
+   are ablations.
 4. **Verify.** For each selected key, let the model answer a training question;
    check the answer against `T_t(k)` **using the ledger, never the model**.
    - pass → train on the model's own answer (on-policy, minimal disruption);
    - fail → train on the ledger value (correction);
-   - if the answer is in `S_t(k)` → also apply a stale-contrast loss (below).
-5. **Train** one mixed batch: restatements + verified rehearsal + contrast.
+   - if the answer is in `S_t(k)` → optionally apply a stale-contrast loss (below;
+     off by default, see §7.3).
+5. **Train** one mixed batch: restatements + verified rehearsal (+ contrast).
 6. **Probe** the keys that were rehearsed or predicted at risk; refresh their
    margins and sketches.
 
@@ -250,6 +253,63 @@ the loop, so the score cannot be gamed by fooling a judge.
 
 The headline number is **Retention@N at a fixed training budget per update**, with
 locality reported as a guardrail.
+
+---
+
+## 7. What the experiments changed
+
+Three conclusions from running the benchmark (numbers in `RESULTS.md`)
+changed the design. Each one is written down here with the reason behind it.
+
+### 7.1 Given a ledger, verification does not change the training targets
+
+Step 4 trains on the model's answer if it matches `T_t(k)`, and on `T_t(k)`
+otherwise. Since a match means *equal after normalisation*, both branches train
+on the ledger value. So **verified rehearsal targets equal ledger-replay
+targets**. The ledger is the active ingredient, not the check.
+
+Verification matters wherever the target would otherwise come from the
+model: self-rehearsal, self-distillation, synthetic replay. There, (6)
+predicts collapse, and the benchmark confirms it: unchecked self-rehearsal
+ends *below* naive fine-tuning. With a ledger available, measuring the model
+is useful for three things only: **scheduling** (which keys to spend slots
+on), **audit** (what is held, fragile, stale, lost) and **gating** (whether to
+ship). That is how `vcon` is now organised.
+
+### 7.2 Rehearse where the gain is, not where the risk is
+
+Say one rehearsal raises a key's margin by `δ`, and the key fails when its
+margin is below zero, with probability `σ(−m/s)`. The expected gain from
+spending a slot on it is
+
+```
+G(m) = σ(−m/s) − σ(−(m+δ)/s)  ≈  (δ/s) · σ'(m/s)  =  (δ/s) · r(1 − r)          (8)
+```
+
+`G` peaks at `m = 0` and vanishes in *both* tails:
+
+* safe keys (`r ≈ 0`) don't need the slot;
+* hopeless keys (`r ≈ 1`, margin far below zero) can't be repaired by a single slot.
+
+Greedy risk ranking spends the whole budget on the second group. That is the
+`gain` schedule.
+
+Equation (7) says when *any* scheduling can matter. With `B` slots per update
+over `N` keys, each key gets rehearsed about every `N/B` updates. When `N/B` is
+short compared with the time a fact takes to decay, uniform replay already
+covers everything, and prioritisation has nothing to add. It can only help when
+rehearsal is scarce. The `scarce` track (2 slots per step instead of 8) tests
+exactly this.
+
+### 7.3 Pushing down a stale value hurts other facts that share it
+
+The hinge (4) lowers `s(v_old | q)`. But values are shared across subjects:
+many people live in the same city. By (3), the gradient that lowers `p(Lisbon)`
+for Halcyon also lowers it for every other key whose truth is Lisbon. The
+contrast term is therefore a source of interference on exactly the facts
+that share the stale value. In the benchmark it lowered both retention and
+overwrite accuracy. Plain rehearsal of the new value was enough to stop stale
+answers (stale rate ≤ 0.5%). The hinge is off by default.
 
 ---
 
