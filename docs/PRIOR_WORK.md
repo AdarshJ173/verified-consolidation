@@ -66,6 +66,12 @@ ingredient has close prior art. This section lists it plainly.
   a memory-based method (MeLLo) that reads edits from a store beats weight
   editors on them. This is the same question as our Experiment 3 (weights vs
   reading the ledger).
+- **Facts learned separately do not compose.** *The Two-Hop Curse* (Balesni et
+  al., 2024) finds that models fine-tuned on A→B and B→C separately answer A→C
+  at chance without chain-of-thought, while doing it when both facts are in
+  context; the *Reversal Curse* (Berglund et al., 2023) is the one-hop analogue.
+  Our Experiment 3 reproduces the two-hop result on Qwen3-1.7B with LoRA (3–10%
+  from weights vs 97% from two-step retrieval).
 - **Edits kept outside the weights.** *SERAC* (Mitchell et al., ICML 2022)
   stores edits in an explicit memory with a scope classifier and a counterfactual
   model; *GRACE* (Hartvigsen et al., NeurIPS 2023) keeps a codebook of edited
@@ -109,4 +115,12 @@ anchoring. Each is cited above. What this repository adds is narrower:
    whose diff excludes rewritten facts so new writes cannot hide collateral damage.
 3. **Measured negative results** (THEORY §7, RESULTS.md): verification does not
    change targets once a ledger exists; contrast against stale values hurts;
-   greedy highest-risk replay fails; sketches are not worth their memory.
+   greedy highest-risk replay fails; sketches are not worth their memory; and at
+   equal total compute, margin-scheduled replay loses to plain ledger replay
+   with more steps (RESULTS §0, §0c).
+4. **A diagnosis of real-model collateral forgetting** (RESULTS §0b): after a
+   stream of invented facts, known facts of the same answer type mostly become
+   *latent* (the truth still wins a cloze sentence and beats real alternatives)
+   because the output prior shifted toward stream values, and replaying a few
+   known facts of the same type undoes it where KL, L2 and general-text replay
+   do not. Single seed so far.
