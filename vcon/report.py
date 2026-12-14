@@ -30,14 +30,28 @@ def _ms(xs: List[float]) -> str:
     return f"{100*m:.1f} ± {100*sd:.1f}"
 
 
+def auc(r: dict) -> float:
+    """Mean retention over all evaluation points: less noisy than the final point."""
+    pts = [c["retention"] for c in r.get("curve", [])]
+    return sum(pts) / len(pts) if pts else r["final"]["retention"]
+
+
+def extra_forward(r: dict) -> float:
+    """Non-training model calls per update (probes, generations, contrast pairs)."""
+    c = r.get("cost", {})
+    return (c.get("probe_pairs", 0) + c.get("generations", 0) + c.get("contrast_pairs", 0)) / max(1, r["n_events"])
+
+
 def report(paths: List[str]) -> str:
     runs = load(paths)
     groups: Dict[tuple, List[dict]] = defaultdict(list)
     for r in runs:
         groups[(r.get("tag") or r["method"], r["n_events"])].append(r)
-    lines = ["| method | N | seeds | " + " | ".join(METRICS) + " |",
-             "|---|---|---|" + "---|" * len(METRICS)]
+    lines = ["| method | N | seeds | " + " | ".join(METRICS) + " | retention AUC | extra fwd/update |",
+             "|---|---|---|" + "---|" * (len(METRICS) + 2)]
     for (name, n), rs in sorted(groups.items(), key=lambda kv: -sum(r["final"]["retention"] for r in kv[1]) / len(kv[1])):
         cells = [_ms([r["final"][m] for r in rs]) for m in METRICS]
+        cells.append(_ms([auc(r) for r in rs]))
+        cells.append(f"{sum(extra_forward(r) for r in rs) / len(rs):.0f}")
         lines.append(f"| {name} | {n} | {len(rs)} | " + " | ".join(cells) + " |")
     return "\n".join(lines)

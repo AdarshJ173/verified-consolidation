@@ -14,7 +14,7 @@ surprise         replay of the highest-loss buffered examples (as in SuRe)
 self             self-rehearsal: the model answers questions about old keys and
                  is trained on its own answers, unchecked
 ledger           uniform rehearsal of current ledger truth (truth-maintained replay)
-verified         ours: margin-risk scheduling + ledger verification + stale contrast
+verified         ours: margin-risk scheduling + ledger verification (+ optional stale contrast)
 """
 
 from __future__ import annotations
@@ -305,14 +305,14 @@ class VerifiedConfig:
     schedule: str = "sampled"      # 'sampled' (risk-weighted) | 'gain' (r(1-r)-weighted) | 'greedy' | 'uniform'
     alpha: float = 1.0             # sampled: weight = risk**alpha + floor
     floor: float = 0.05            # sampled: minimum weight, keeps coverage of every key
-    contrast: bool = True          # ablation
+    contrast: bool = False         # stale-contrast hinge; off by default: it lowered retention in every run
     forms: str = "varied"          # 'varied': verified value in a random training form; 'qa'
     sketch_dim: int = 0            # >0: interference sketches predict margin change
     sketch_refresh: int = 16       # keys whose margin-gradient sketch is refreshed per update
 
 
 class Verified(Consolidator):
-    """Risk-prioritised, ledger-verified rehearsal with a stale-contrast hinge.
+    """Risk-prioritised, ledger-verified rehearsal, optionally with a stale-contrast hinge.
 
     Risk of each key = P(margin <= 0 now), from the last measured margin plus
     either the interference sketch accumulator or a global drift estimate.
