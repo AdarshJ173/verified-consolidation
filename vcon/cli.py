@@ -30,6 +30,16 @@ def _base_model(seed: int, cache: str, steps: int):
     return world, be
 
 
+def _code_version() -> str:
+    import subprocess
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        return subprocess.check_output(["git", "-C", here, "rev-parse", "--short", "HEAD"],
+                                       stderr=subprocess.DEVNULL).decode().strip()
+    except Exception:
+        return "unknown"
+
+
 def cmd_pretrain(a):
     _base_model(a.world_seed, a.cache, a.steps)
 
@@ -43,15 +53,16 @@ def cmd_bench(a):
     world, be = _base_model(a.world_seed, a.cache, a.pretrain_steps)
     stream = make_stream(world, StreamConfig(n_events=a.events, seed=a.stream_seed))
     budget = Budget(steps=a.steps, batch=a.batch, rehearsal=a.rehearsal, lr=a.lr,
-                    optimizer=a.optimizer)
+                    optimizer=a.optimizer, anchor=a.anchor)
     vcfg = None
     if a.method == "verified":
         vcfg = VerifiedConfig(verify=not a.no_verify, contrast=not a.no_contrast,
-                              schedule=a.schedule, probe_keys=a.probe_keys, forms=a.forms)
+                              schedule=a.schedule, probe_keys=a.probe_keys, forms=a.forms,
+                              sketch_dim=a.sketch_dim, alpha=a.alpha, floor=a.floor)
     res = run(a.method, be, world, stream, budget=budget, eval_cfg=EvalConfig(every=a.eval_every),
               seed=a.seed, verified_cfg=vcfg)
     res.update({"world_seed": a.world_seed, "stream_seed": a.stream_seed, "tag": a.tag,
-                "date": time.strftime("%Y-%m-%d")})
+                "date": time.strftime("%Y-%m-%d"), "code": _code_version()})
     os.makedirs(a.out, exist_ok=True)
     name = a.tag or a.method
     path = os.path.join(a.out, f"{name}-n{a.events}-w{a.world_seed}-s{a.stream_seed}-r{a.seed}.json")
@@ -91,7 +102,11 @@ def main(argv=None):
     pb.add_argument("--optimizer", default="sgd", choices=["sgd", "adam"])
     pb.add_argument("--eval-every", type=int, default=100)
     pb.add_argument("--pretrain-steps", type=int, default=1500)
-    pb.add_argument("--schedule", default="risk", choices=["risk", "uniform"])
+    pb.add_argument("--schedule", default="sampled", choices=["sampled", "greedy", "uniform"])
+    pb.add_argument("--alpha", type=float, default=1.0)
+    pb.add_argument("--floor", type=float, default=0.05)
+    pb.add_argument("--sketch-dim", type=int, default=0)
+    pb.add_argument("--anchor", type=int, default=0, help="slots per step replaying pretrained facts")
     pb.add_argument("--probe-keys", type=int, default=48)
     pb.add_argument("--forms", default="varied", choices=["varied", "qa"])
     pb.add_argument("--no-verify", action="store_true")

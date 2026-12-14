@@ -14,7 +14,7 @@ from .backends.base import Backend
 from .consolidate import METHODS, Budget, Consolidator, Verified, VerifiedConfig
 from .ledger import Event, Key, Ledger
 from .probes import Prober
-from .world import World, two_hop_question
+from .world import World, locality_pool, two_hop_question
 
 
 @dataclass
@@ -45,6 +45,18 @@ def evaluate(be: Backend, world: World, ledger: Ledger, stream_keys: List[Key],
             th_prompts.append(two_hop_question(s, 0, "eval"))
             th_gold.append(c)
     th = be.generate(th_prompts) if th_prompts else []
+    # breakdown: by relation, by age (time since the key's last write), overwritten or not
+    by: Dict[str, List[int]] = {}
+    now = max((e.t for e in ledger), default=0)
+    for k, (_, v) in rec.items():
+        last = ledger.history(k)[-1].t
+        age = now - last
+        bucket = "age<50" if age < 50 else "age<200" if age < 200 else "age<500" if age < 500 else "age>=500"
+        for tag in (f"rel:{k[1]}", bucket, "overwritten" if k in overwritten else "fresh"):
+            c = by.setdefault(tag, [0, 0])
+            c[0] += sum(x == "correct" for x in v)
+            c[1] += len(v)
+    breakdown = {t: round(c[0] / c[1], 4) for t, c in sorted(by.items()) if c[1]}
     return {
         "retention": correct / max(1, n),
         "stale_rate": stale / max(1, n),
@@ -52,6 +64,7 @@ def evaluate(be: Backend, world: World, ledger: Ledger, stream_keys: List[Key],
         "locality": loc_c / max(1, 2 * len(locality)),
         "two_hop": sum(a == g for a, g in zip(th, th_gold)) / max(1, len(th_gold)),
         "n_keys": len(stream_keys),
+        "breakdown": breakdown,
     }
 
 
@@ -68,7 +81,7 @@ def run(method: str, backend: Backend, world: World, stream: List[Event],
                          if cls is Verified else cls(backend, world, ledger, budget, seed=seed))
     rng = random.Random(f"eval-{eval_cfg.seed}")
     touched = {e.key for e in stream}
-    untouched = [k for k in world.base_facts if k not in touched]
+    untouched = [k for k in locality_pool(world) if k not in touched]
     locality = rng.sample(untouched, min(eval_cfg.locality_keys, len(untouched)))
     overwritten = {e.key for e in stream if e.source == "overwrite"}
     acq_pr = Prober(world, n_templates=2, split="eval")

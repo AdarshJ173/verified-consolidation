@@ -29,7 +29,7 @@ import torch
 from .backends.base import Backend, Example
 from .ledger import Event, Key, Ledger, normalize
 from .probes import Prober
-from .world import REL, World, question, restatements
+from .world import REL, World, anchor_pool, question, restatements
 
 
 @dataclass
@@ -37,6 +37,7 @@ class Budget:
     steps: int = 4                 # gradient steps per update
     batch: int = 16                # training examples per step
     rehearsal: int = 8             # of which rehearsal slots (methods with rehearsal)
+    anchor: int = 0                # of which slots replay pretrained knowledge (all methods)
     lr: float = 0.1
     optimizer: str = "sgd"         # 'sgd' | 'adam'
     momentum: float = 0.0
@@ -69,6 +70,7 @@ class Consolidator:
         self.t = 0
         self.stream_keys: List[Key] = []
         self._stream_set: set = set()
+        self._anchor_pool: List[Key] = anchor_pool(world) if budget.anchor else []
 
     def _make_opt(self) -> torch.optim.Optimizer:
         b = self.budget
@@ -105,8 +107,10 @@ class Consolidator:
         rehearsal = self.select(event) if self.uses_rehearsal else [[] for _ in range(self.budget.steps)]
         for s in range(self.budget.steps):
             reh = rehearsal[s][: self.budget.rehearsal]
-            n_new = self.budget.batch - len(reh)
-            batch = self.write_examples(event, n_new, offset=s * n_new) + reh
+            anc = [self.train_form(k, self.ledger.truth(k), self.rng.randrange(5))
+                   for k in self.rng.sample(self._anchor_pool, self.budget.anchor)] if self._anchor_pool else []
+            n_new = self.budget.batch - len(reh) - len(anc)
+            batch = self.write_examples(event, n_new, offset=s * n_new) + reh + anc
             self.opt.zero_grad(set_to_none=True)
             loss = self.be.loss(batch)
             extra = self.extra_loss(event, s)
@@ -275,67 +279,78 @@ class SelfRehearsal(Consolidator):
 
 @dataclass
 class VerifiedConfig:
-    tau: float = 2.0               # margin regarded as safe
-    temperature: float = 1.0       # risk = sigmoid(-(m_hat - 0) / temperature)
+    temperature: float = 1.0       # risk = sigmoid(-m_hat / temperature)
     probe_keys: int = 48           # keys whose margins are re-measured per update
-    explore: float = 0.25          # share of probe budget spent on least-recently-probed keys
+    explore: float = 0.25          # share of probe budget for least-recently-probed keys
     contrast_weight: float = 0.5
     contrast_gamma: float = 2.0    # hinge target, nats
     verify: bool = True            # ablation: train on model answers without checking
-    schedule: str = "risk"         # 'risk' | 'uniform' (ablation)
+    schedule: str = "sampled"      # 'sampled' (risk-weighted sampling) | 'greedy' | 'uniform'
+    alpha: float = 1.0             # sampled: weight = risk**alpha + floor
+    floor: float = 0.05            # sampled: minimum weight, keeps coverage of every key
     contrast: bool = True          # ablation
-    forms: str = "varied"          # 'varied': verified value rendered in a random training
-                                   # form (statements + questions); 'qa': the asked question only
+    forms: str = "varied"          # 'varied': verified value in a random training form; 'qa'
+    sketch_dim: int = 0            # >0: interference sketches predict margin change
+    sketch_refresh: int = 16       # keys whose margin-gradient sketch is refreshed per update
 
 
 class Verified(Consolidator):
-    """Margin-risk scheduling + ledger-verified self-rehearsal + stale contrast."""
+    """Risk-prioritised, ledger-verified rehearsal with a stale-contrast hinge.
+
+    Risk of each key = P(margin <= 0 now), from the last measured margin plus
+    either the interference sketch accumulator or a global drift estimate.
+    """
     name = "verified"
 
     def __init__(self, backend, world, ledger, budget, seed=0, config: Optional[VerifiedConfig] = None):
         super().__init__(backend, world, ledger, budget, seed)
+        from .memory import make_index
         self.cfg = config or VerifiedConfig()
         self.prober = Prober(world, n_templates=1, split="train")
-        self.margin: Dict[Key, float] = {}
-        self.last_probe: Dict[Key, int] = {}
-        self.drift: float = 0.0            # online estimate of margin loss per update
-        self._contrast: List[Tuple[str, str, str]] = []  # (prompt, truth, stale) for this update
-        self.stats = {"verified_pass": 0, "verified_fail": 0, "stale_caught": 0}
+        self.index = make_index(self.cfg.sketch_dim)
+        self.sketch = None
+        if self.cfg.sketch_dim:
+            from .sketch import CountSketch
+            self.sketch = CountSketch(list(backend.parameters()), self.cfg.sketch_dim, seed=seed)
+        self.drift: float = 0.0
+        self._contrast: List[Tuple[str, str, str]] = []
+        self._chosen: List[Key] = []
+        self._theta0 = None
+        self.stats = {"verified_pass": 0, "verified_fail": 0, "stale_caught": 0, "sketch_grads": 0}
 
     # risk ------------------------------------------------------------------
-    def predicted_margin(self, k: Key) -> float:
-        if k not in self.margin:
-            return 0.0
-        return self.margin[k] - self.drift * (self.t - self.last_probe[k])
-
     def risk(self, k: Key) -> float:
-        z = -self.predicted_margin(k) / self.cfg.temperature
-        return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+        return self.index.risk(k, self.t, self.drift, self.cfg.temperature)
 
     def choose_keys(self, keys: List[Key], n: int) -> List[Key]:
+        n = min(n, len(keys))
         if self.cfg.schedule == "uniform":
-            return self.rng.sample(keys, min(n, len(keys)))
-        # Expected value of rehearsing k ~ P(k wrong after this update if skipped).
-        # A key whose margin is far below zero is still worth it (repair), so risk
-        # is not discounted for lost keys; ties broken randomly.
-        scored = sorted(keys, key=lambda k: (-self.risk(k), self.rng.random()))
-        return scored[:n]
+            return self.rng.sample(keys, n)
+        if self.cfg.schedule == "greedy":
+            return self.index.top_risk(keys, n, self.t, self.drift, self.cfg.temperature)
+        # risk-weighted sampling without replacement (Efraimidis-Spirakis):
+        # prioritises fading keys while every key keeps a nonzero chance
+        scored = []
+        for k in keys:
+            w = self.risk(k) ** self.cfg.alpha + self.cfg.floor
+            scored.append((self.rng.random() ** (1.0 / w), k))
+        scored.sort(reverse=True)
+        return [k for _, k in scored[:n]]
 
     # selection ---------------------------------------------------------------
     def select(self, event):
+        if self.sketch is not None:
+            self._theta0 = self.sketch.flat_params()
         keys = self.past_keys(event.key)
         self._contrast = []
-        # the incoming fact itself: if it overwrites, contrast its stale values
         for st in self.ledger.stale(event.key):
             for i in range(len(REL[event.key[1]].train_q)):
                 self._contrast.append((question(event.key, i, "train"), event.value, st))
         if not keys:
+            self._chosen = []
             return [[] for _ in range(self.budget.steps)]
-        # one distinct key per rehearsal slot across all steps: coverage r = B/N is
-        # what the retention model (THEORY §5) says matters
         slots = self.budget.rehearsal * self.budget.steps
-        chosen = self.choose_keys(keys, min(slots, len(keys)))
-        # verify: ask the model, check against the ledger, never against the model
+        chosen = self.choose_keys(keys, slots)
         qs = [question(k, self.rng.randrange(2), "train") for k in chosen]
         ans = self.be.generate(qs)
         self.cost.generations += len(qs)
@@ -355,17 +370,16 @@ class Verified(Consolidator):
                 if verdict == "stale":
                     self.stats["stale_caught"] += 1
             for st in self.ledger.stale(k):
-                if self.margin.get(k, 0.0) < self.cfg.contrast_gamma or verdict == "stale":
+                if verdict != "correct" or self.index.predicted(k, self.t, self.drift) < self.cfg.contrast_gamma:
                     self._contrast.append((q, truth, st))
         exs: List[Example] = []
         for j in range(slots):
             k, q, tgt = targets[j % len(targets)]
             if j < len(targets) and self.cfg.forms == "qa":
-                exs.append((q, tgt))               # the verified question/answer pair
+                exs.append((q, tgt))
             elif j < len(targets):
-                # verification decides WHAT value is rehearsed; variety decides HOW
                 exs.append(self.train_form(k, tgt, self.rng.randrange(5)))
-            else:                                  # few keys: add varied restatements
+            else:
                 exs.append(self.train_form(k, self.ledger.truth(k) if self.cfg.verify else tgt,
                                            self.rng.randrange(5)))
         r = self.budget.rehearsal
@@ -384,34 +398,56 @@ class Verified(Consolidator):
         return self.cfg.contrast_weight * hinge.mean()
 
     # measurement ----------------------------------------------------------------
+    def _margin_grad_sketch(self, k: Key):
+        truth, comp, _ = self.prober.candidates(self.ledger, k)
+        q = question(k, 0, "train")
+        with torch.no_grad():
+            s = self.be.seq_logprob([q] * (1 + len(comp)), [truth] + comp)
+        j = int(torch.argmax(s[1:]))
+        params = self.sketch.params
+        for p in params:
+            p.grad = None
+        st = self.be.seq_logprob([q, q], [truth, comp[j]], grad=True)
+        (st[0] - st[1]).backward()
+        z = self.sketch(self.sketch.flat_grads())
+        for p in params:
+            p.grad = None
+        self.stats["sketch_grads"] += 1
+        return z.numpy()
+
     def after_update(self, event):
+        if self.sketch is not None and self._theta0 is not None:
+            u = self.sketch(self.sketch.flat_params() - self._theta0)
+            self.index.apply_update(u.numpy())
         keys = self.past_keys(None)
         if not keys:
             return
         budget = self.cfg.probe_keys
-        probe = [event.key] + list(getattr(self, "_chosen", []))
+        probe = [event.key] + list(self._chosen)
         n_explore = int(self.cfg.explore * budget)
-        rest = [k for k in keys if k not in set(probe)]
-        stalest = sorted(rest, key=lambda k: (self.last_probe.get(k, -1), self.rng.random()))[:n_explore]
+        taken = set(probe)
+        rest = [k for k in keys if k not in taken]
+        stalest = sorted(rest, key=lambda k: (self.index.last_measured(k), self.rng.random()))[:n_explore]
         probe += stalest
-        rest = [k for k in rest if k not in set(stalest)]
-        if self.cfg.schedule == "risk":
-            probe += sorted(rest, key=lambda k: -self.risk(k))[: max(0, budget - len(probe))]
+        taken |= set(stalest)
+        rest = [k for k in rest if k not in taken]
+        if self.cfg.schedule != "uniform":
+            probe += self.index.top_risk(rest, max(0, budget - len(probe)), self.t, self.drift,
+                                         self.cfg.temperature)
         probe = list(dict.fromkeys(probe))[:budget]
-        before = {k: self.predicted_margin(k) for k in probe if k in self.margin}
-        ages = {k: self.t - self.last_probe[k] for k in probe if k in self.last_probe}
+        prev = {k: (self.index.predicted(k, self.t, 0.0), self.t - self.index.last_measured(k))
+                for k in probe if self.index.last_measured(k) >= 0}
         m = self.prober.margins(self.be, self.ledger, probe)
         self.cost.probe_pairs = self.prober.forward_pairs
-        # online drift estimate from keys that were not rehearsed this update
-        chosen = set(getattr(self, "_chosen", []))
-        obs = [((self.margin[k] - m[k][0]) / ages[k]) for k in ages
-               if k not in chosen and k != event.key and ages[k] > 0 and k in self.margin]
+        chosen = set(self._chosen)
+        obs = [(prev[k][0] - m[k][0]) / prev[k][1] for k in prev
+               if k not in chosen and k != event.key and prev[k][1] > 0]
         if obs:
-            est = sum(obs) / len(obs)
-            self.drift = 0.9 * self.drift + 0.1 * max(0.0, est)
+            self.drift = 0.9 * self.drift + 0.1 * max(0.0, sum(obs) / len(obs))
+        refresh = set(probe[: self.cfg.sketch_refresh]) if self.sketch is not None else set()
         for k in probe:
-            self.margin[k] = m[k][0]
-            self.last_probe[k] = self.t
+            z = self._margin_grad_sketch(k) if k in refresh else None
+            self.index.observe(k, m[k][0], self.t, z)
 
 
 METHODS = {c.name: c for c in (Naive, Replay, SM2, Surprise, LedgerReplay, SelfRehearsal, Verified)}
