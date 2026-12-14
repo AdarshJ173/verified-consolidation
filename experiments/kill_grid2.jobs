@@ -1,0 +1,12 @@
+kill verified_pk12 --method verified --probe-keys 12 --stream-seed 0
+kill verified_pk12 --method verified --probe-keys 12 --stream-seed 1
+kill verified_pk12 --method verified --probe-keys 12 --stream-seed 2
+kill verified_pe4 --method verified --probe-every 4 --stream-seed 0
+kill verified_pe4 --method verified --probe-every 4 --stream-seed 1
+kill verified_pe4 --method verified --probe-every 4 --stream-seed 2
+kill ewc --method ewc --ewc-lambda 100 --stream-seed 0
+kill ewc --method ewc --ewc-lambda 100 --stream-seed 1
+kill ewc --method ewc --ewc-lambda 100 --stream-seed 2
+tune ledger_kl01 --method ledger --kl-weight 0.1 --stream-seed 100
+tune ledger_kl1 --method ledger --kl-weight 1 --stream-seed 100
+tune ledger_a2 --method ledger --anchor 2 --stream-seed 100

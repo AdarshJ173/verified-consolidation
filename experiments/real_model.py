@@ -307,7 +307,7 @@ def weights_vs_rag(be, ledger, stream_keys, schema, k=8):
         for mode in ("entity", "iterative", "bm25", "full"):
             res[f"base+{mode}"] = run_queries(be, queries, ONE_SHOT, store, mode, k)
     for name, r in res.items():
-        if isinstance(r, dict) and "1hop" in r:
+        if isinstance(r, dict) and isinstance(r.get("1hop"), dict):
             print(f"  {name:16s} " + " ".join(f"{q}={r[q]['acc']:.3f}({r[q]['prompt_tokens']:.0f}tok,"
                                               f"{r[q]['ms_per_query']:.0f}ms)" for q in r), flush=True)
     return res
