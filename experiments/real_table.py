@@ -57,6 +57,25 @@ def table(runs) -> str:
     return "\n".join(lines)
 
 
+def rag_table(runs) -> str:
+    """Experiment 3: accuracy (prompt tokens, ms/query) per reader, one block per run."""
+    lines = []
+    for r in sorted(runs, key=lambda r: r.get("tag") or ""):
+        rag = r.get("rag")
+        if not rag:
+            continue
+        lines += [f"**{r.get('tag')}** ({r['model'].split('/')[-1]}, {rag.get('n_facts')} facts, "
+                  f"queries {rag.get('counts')})", "",
+                  "| reader | 1-hop | 2-hop | synthesis | prompt tokens | ms / query |", "|---|---|---|---|---|---|"]
+        for name, x in rag.items():
+            if isinstance(x, dict) and isinstance(x.get("1hop"), dict):
+                acc = [f"{100 * x[q]['acc']:.1f}" if q in x else "–" for q in ("1hop", "2hop", "synth")]
+                lines.append(f"| {name} | " + " | ".join(acc) +
+                             f" | {x['1hop']['prompt_tokens']:.0f} | {x['1hop']['ms_per_query']:.0f} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def main() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     paths = sorted(glob.glob(args[0] if args else "results/real/*.json"))
@@ -71,6 +90,8 @@ def main() -> None:
             print(json.dumps(slim(r) if "final" in r else r, separators=(",", ":")))
     elif "--from-slim" in sys.argv:  # table from slim JSON lines on stdin
         print(table([json.loads(x) for x in sys.stdin if x.strip()]))
+    elif "--rag" in sys.argv:
+        print(rag_table(runs))
     else:
         print(table(runs))
 
