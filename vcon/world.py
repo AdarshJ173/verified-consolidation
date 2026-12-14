@@ -277,6 +277,20 @@ def restatements(key: Key, value: str, n: int) -> List[Tuple[str, str]]:
     return [forms[i % len(forms)] for i in range(n)]
 
 
+def _half(key: Key) -> int:
+    return stable_rng("pool", key[0], key[1]).random() < 0.5
+
+
+def anchor_pool(world: World) -> List[Key]:
+    """Base facts that methods MAY replay to protect pretrained knowledge."""
+    return [k for k in world.base_facts if _half(k)]
+
+
+def locality_pool(world: World) -> List[Key]:
+    """Base facts NEVER replayed by any method: the held-out locality guardrail."""
+    return [k for k in world.base_facts if not _half(k)]
+
+
 def distractors(world: World, key: Key, truth: str, k: int, salt: int = 0) -> List[str]:
     """``k`` deterministic same-type distractor values for ``key``."""
     rel = REL[key[1]]
