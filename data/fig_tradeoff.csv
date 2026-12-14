@@ -1,0 +1,10 @@
+run,arm,method,retention_auc,capitals_1shot,capitals_cloze,symbols_1shot,antonyms_1shot,sym_ant_mean,fwd_equiv_per_update
+e2-naive,naive fine-tuning,naive,9.7,0.0,39.0,8.0,48.0,28.0,192
+e2-replay,buffer replay,replay,77.3,0.0,39.0,3.0,86.0,44.5,192
+e2b-ledger,ledger replay,ledger,91.3,0.0,39.0,13.0,91.0,52.0,192
+e2-ledger_loss,loss-scheduled ledger,ledger_loss,93.5,0.0,39.0,8.0,88.0,48.0,234
+e2-verified,verified (margin-scheduled),verified,93.8,0.0,65.0,22.0,83.0,52.5,412
+e2-ledger-s9,"ledger, 9 steps",ledger,96.6,0.0,39.0,0.0,0.0,0.0,432
+e1y-kl0.5,ledger + KL-to-base 0.5,ledger,90.9,0.0,81.0,63.0,97.0,80.0,320
+e2-ledger-lr1e-4,"ledger, lr 1e-4",ledger,83.6,52.0,87.0,93.0,91.0,92.0,192
+e1x-capA2,ledger + capital anchors,ledger,89.1,92.0,97.0,68.0,91.0,79.5,192
