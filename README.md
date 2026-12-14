@@ -39,8 +39,9 @@ What the numbers say:
 2. **Margin-based scheduling adds a small, consistent gain:** +2.7 AUC over ledger
    replay, positive on every seed (range 2.3 to 3.3). It costs extra inference for
    probing; training compute is equal.
-3. **Training on your own unchecked answers collapses.** It ends below naive
-   fine-tuning, as the retention model predicts ([THEORY §5](docs/THEORY.md)).
+3. **Training on your own unchecked answers barely beats no rehearsal at all**
+   (10.1% vs 8.3% retention): with no outside truth, errors are rehearsed too
+   ([THEORY §5](docs/THEORY.md)).
 4. **Rehearse where the gain is, not where the risk is.** Greedy "most at risk
    first" is the worst schedule ([THEORY §7.2](docs/THEORY.md)).
 5. **Pushing down stale values hurts**, because values are shared across facts. That loss is off by default.

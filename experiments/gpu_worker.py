@@ -2,8 +2,8 @@
 
 Runs on the pod (see gpu_boot.sh). Every POLL seconds it pulls the branch,
 reads experiments/gpu_queue.txt and starts any job it has not run yet, up to
-PARALLEL at a time. Results and logs are served over HTTP on port 8000 so the
-driver can read them while jobs run. Cost guards: the pod deletes itself after
+PARALLEL at a time. Results (results/real) and logs (logs/) stay on the pod; the
+driver copies each finished JSON off with exec-pod and commits it. Cost guards: the pod deletes itself after
 IDLE_MIN minutes with nothing running or queued, and after MAX_HOURS in any case.
 
 Queue line format (``#`` starts a comment):
@@ -23,11 +23,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QUEUE = os.path.join(ROOT, "experiments", "gpu_queue.txt")
 OUT = os.path.join(ROOT, "results", "real")
 LOGS = os.path.join(ROOT, "logs")
-BRANCH = os.environ.get("VCON_BRANCH", "exp/gain")
+BRANCH = os.environ.get("VCON_BRANCH", "feat/baselines")
 PARALLEL = int(os.environ.get("VCON_PARALLEL", "4"))
 POLL = int(os.environ.get("VCON_POLL", "60"))
-IDLE_MIN = float(os.environ.get("VCON_IDLE_MIN", "20"))
-MAX_HOURS = float(os.environ.get("VCON_MAX_HOURS", "4"))
+IDLE_MIN = float(os.environ.get("VCON_IDLE_MIN", "15"))
+MAX_HOURS = float(os.environ.get("VCON_MAX_HOURS", "5"))
 
 
 def sh(cmd: str) -> int:
