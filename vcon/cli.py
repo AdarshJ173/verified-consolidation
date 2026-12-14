@@ -211,7 +211,7 @@ def main(argv=None):
     pb.add_argument("--optimizer", default="sgd", choices=["sgd", "adam"])
     pb.add_argument("--eval-every", type=int, default=100)
     pb.add_argument("--pretrain-steps", type=int, default=1500)
-    pb.add_argument("--schedule", default="sampled", choices=["sampled", "greedy", "uniform"])
+    pb.add_argument("--schedule", default="sampled", choices=["sampled", "gain", "greedy", "uniform"])
     pb.add_argument("--alpha", type=float, default=1.0)
     pb.add_argument("--floor", type=float, default=0.05)
     pb.add_argument("--sketch-dim", type=int, default=0)
