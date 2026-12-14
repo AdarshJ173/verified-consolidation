@@ -55,7 +55,13 @@ import random
 import sys
 import time
 
-import torch
+if os.environ.get("RUNPOD_POD_ID"):
+    # on a GPU pod the models are pre-downloaded by gpu_boot.sh; shared datacenter IPs get
+    # rate-limited by the Hub, and transformers otherwise asks it for optional kernels
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+import torch  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
